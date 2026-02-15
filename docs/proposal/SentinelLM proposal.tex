@@ -1,0 +1,1075 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{url}
+
+\lstset{
+  basicstyle=\footnotesize\ttfamily,
+  breaklines=true,
+  frame=single,
+  numbers=none,
+  xleftmargin=2em,
+  framexleftmargin=1.5em,
+  keywordstyle=\color{blue},
+  stringstyle=\color{red!70!black},
+  commentstyle=\color{green!50!black},
+  showstringspaces=false
+}
+
+\begin{document}
+
+\title{SentinelLM: Toward an Agent Security Protocol with Taxonomy-Grounded Defense, Symbolic Verification, Adversarial Self-Play, and Community Benchmarking for Large Language Models}
+
+\author{
+\IEEEauthorblockN{Ainsley Woo, Fazeela Basha, Ang Lexuan, Sarvesh Joaquim Gopu, Malvin Ken Sudirgo}
+\IEEEauthorblockA{Singapore University of Technology and Design (SUTD)\\Singapore}
+}
+
+\maketitle
+
+\begin{abstract}
+Large Language Models (LLMs) are increasingly deployed as the reasoning core of autonomous agents that invoke tools, retrieve documents, maintain long-term memory, and collaborate with other agents. This agentic shift dramatically expands the attack surface beyond prompt-level threats to include tool-call injection, RAG poisoning, memory corruption, and cross-agent contamination. Existing defenses---keyword filters, shallow classifiers, perplexity detectors---were designed for single-turn chat and fail to address these emergent surfaces. Crucially, LLM-based defense systems themselves are vulnerable to the same adversarial attacks they aim to detect---a self-referential vulnerability that no prior work has addressed architecturally. We propose \textbf{SentinelLM}, reconceived as an \textbf{Agent Security Protocol (ASP)}: not merely a detector but a versioned ontology of attacks, a wire-level protocol for inter-component threat signaling with cryptographic authentication, a community benchmark suite (\textbf{SentinelBench}), formal safety invariants with both empirical and architectural enforcement, and an explicit attacker model defining security guarantees across four adversarial tiers. SentinelLM introduces: (1)~a \textbf{dual-key architecture} combining neural analysis with a non-neural symbolic verification layer that enforces hard safety constraints deterministically, preventing compromise of the security layer itself; (2)~a compositional, machine-readable attack taxonomy formalized as a security ontology with DAG-structured attack compositions and MITRE ATT\&CK-style crosswalks; (3)~the ASP wire protocol with cryptographic message authentication, integrity checking, and anti-replay protection; (4)~a multi-layer analysis pipeline spanning lexical, semantic, intent, and behavioral dimensions, extended to cover agentic threat surfaces; (5)~enhanced adversarial self-play with formally defined convergence criteria, adaptive adversary curricula, multi-agent red teams, and attack novelty measurement; (6)~SentinelBench, a community benchmark suite; (7)~formal safety properties with both tested (empirical) and enforced (architectural) invariants; (8)~an explicit attacker model with four capability tiers; and (9)~reference implementation recipes for production adoption. We target $>$95\% detection across known attack categories with $<$150ms median latency. SentinelLM aims to be the first open-source Agent Security Protocol combining a versioned ontology, symbolic verification, benchmark suite, and compliance tests for securing the emerging ecosystem of LLM-powered agents.
+\end{abstract}
+
+\begin{IEEEkeywords}
+LLM Security, Agent Security Protocol, Prompt Injection, Jailbreak Detection, Adversarial Self-Play, AI Firewall, Taxonomy-Aware Defense, Symbolic Verification, Benchmark Suite
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+The deployment of Large Language Models has entered a new era. LLMs no longer merely generate text in response to prompts; they serve as the reasoning core of \textit{autonomous agents} that invoke external tools, retrieve documents from knowledge bases, maintain persistent memory across sessions, and collaborate with other agents in multi-agent workflows. This agentic shift---exemplified by frameworks such as LangGraph~\cite{langgraph2024}, AutoGen~\cite{wu2023autogen}, and CrewAI---has unlocked transformative capabilities but simultaneously introduced threat surfaces that existing defenses were never designed to address.
+
+A jailbroken medical chatbot is dangerous; an autonomous medical agent with tool access, RAG retrieval, and persistent memory that has been compromised is \textit{catastrophically} dangerous. The attack surface is no longer limited to the user prompt: adversarial instructions can arrive via retrieved documents (RAG poisoning), malicious tool outputs masquerading as system instructions (tool-call injection), corrupted long-term memory (memory drift attacks), or contaminated shared artifacts produced by a compromised peer agent (cross-agent contamination)~\cite{greshake2023indirect}.
+
+Moreover, a fundamental challenge arises when the defense system itself is an LLM: \textit{any LLM-based security layer is susceptible to the same classes of adversarial attacks it aims to detect}. An attacker who can jailbreak the target model may also be able to jailbreak the guardian. This self-referential vulnerability demands architectural solutions---not merely better training, but components that are \textit{structurally immune} to prompt-based attacks.
+
+Our prior work established a comprehensive taxonomy of 92 distinct attack types organized across 27 categories~\cite{woo2025taxonomy}. While foundational, that taxonomy addressed prompt-level threats. The agentic paradigm demands we extend this work along multiple axes: the taxonomy must become a formal, compositional ontology; defenses must cover tool, retrieval, memory, and multi-agent surfaces; and the detection system must speak a structured protocol that agent frameworks can integrate natively.
+
+This paper presents \textbf{SentinelLM} reconceived not merely as an adversarial firewall but as an \textbf{Agent Security Protocol (ASP)}---a holistic framework comprising:
+
+\begin{itemize}
+\item A \textbf{dual-key architecture} with a non-neural symbolic verification layer that enforces hard safety constraints deterministically, addressing the self-referential vulnerability of LLM-based defense.
+\item A \textbf{versioned security ontology} with formal attack definitions, compositional DAG structures, MITRE ATT\&CK-style crosswalks, and an IETF-inspired governance process with formal steering committee and institutional backing.
+\item The \textbf{ASP wire protocol} with structured messages (\texttt{IntentTrace}, \texttt{ThreatReport}, \texttt{PolicyAction}, \texttt{Provenance}), cryptographic authentication, integrity checking, and anti-replay protection.
+\item A \textbf{multi-layer analysis pipeline} extended to cover agentic threat surfaces including tool-call injection, RAG poisoning, memory corruption, and cross-agent contamination.
+\item \textbf{Enhanced adversarial self-play} with formally defined convergence criteria replacing ad hoc iteration counts, adaptive curricula, multi-agent red teams, holdout sacred test sets, and attack novelty measurement.
+\item \textbf{SentinelBench}, a community benchmark suite with a public leaderboard and baseline harness.
+\item \textbf{Formal safety invariants} with a clear distinction between tested (empirical) and enforced (architectural) invariants, where hard invariants are made impossible to violate by design.
+\item An \textbf{explicit attacker model} defining four adversarial tiers with stated security guarantees at each level.
+\item \textbf{Reference implementation and integration recipes} for production adoption.
+\end{itemize}
+
+The central claim of this work is: \textit{SentinelLM is not just a detector---it is a proposed Agent Security Protocol with a versioned ontology, symbolic verification, benchmark suite, and compliance tests, providing defense-in-depth even when the neural security layer itself is under attack.}
+
+\section{Related Work}
+
+\subsection{Attack Landscape}
+
+The taxonomy established in our prior work~\cite{woo2025taxonomy} provides the most comprehensive classification to date, identifying 92 attack types across 27 categories. We highlight three highest-risk categories:
+
+\textbf{Prompt Injection} (Categories 1 \& 4, Risk=20): Direct and indirect injection of adversarial instructions that override system prompts or manipulate model behavior. Our 8-sub-suite benchmark (500+ prompts) establishes the first standardized evaluation framework for injection resistance.
+
+\textbf{Jailbreaking} (Category 2, 18 sub-types): Techniques that bypass alignment safeguards through persona assignment (DAN, Developer Mode), hypothetical framing, encoding tricks, and multi-turn escalation~\cite{shen2024dan}.
+
+\textbf{Malicious Output Generation} (Category 23): Attacks that elicit harmful, biased, or policy-violating content through indirect manipulation that evades output filters.
+
+\subsection{Existing Defense Mechanisms}
+
+\begin{table}[htbp]
+\caption{Comparison of Existing LLM Defense Approaches}
+\label{tab:defenses}
+\centering
+\footnotesize
+\begin{tabular}{p{1.8cm}p{2.5cm}p{3cm}}
+\toprule
+\textbf{Approach} & \textbf{Mechanism} & \textbf{Key Limitation} \\
+\midrule
+LLM Guard~\cite{jain2023baseline} & Rule-based scanners + ML classifiers & Pattern-dependent; $\sim$86\% on known injections \\
+Rebuff & Multi-layer heuristic detection & Canary-token limited to injection; no jailbreak coverage \\
+Lakera Guard & Proprietary ML classification & Closed-source; limited transparency \\
+NeMo Guardrails & Programmable conversation rails & Requires manual rail definition \\
+Perplexity Filtering~\cite{alon2023detecting} & Statistical anomaly detection & Fails on semantically fluent attacks \\
+Prompt Hardening & Defensive prompt engineering & Fragile; circumvented by creative injection \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Critically, none of these systems address agentic threat surfaces. They assume the only adversarial input is the user prompt; tool outputs, retrieved documents, and memory contents are treated as trusted. Furthermore, none address the self-referential vulnerability: when the defense itself is an LLM, it inherits the same attack surfaces it is meant to guard against.
+
+\subsection{Intent-Based and LLM-Mediated Defense}
+
+Recent work has explored using LLMs themselves as defense layers~\cite{alon2023detecting, inan2023llamaguard}. While promising, existing implementations suffer from: (a)~lack of structured threat modeling---they produce binary verdicts without diagnostic detail; (b)~absence of adversarial training regimes---they inherit the same vulnerabilities as the models they protect; (c)~no systematic grounding in attack taxonomies; (d)~no protocol-level interface for integration with agent frameworks; and (e)~no architectural mitigation of the self-referential vulnerability---if the defense LLM is jailbroken, all protection is lost.
+
+\subsection{Adversarial Training and Self-Play}
+
+Adversarial self-play has demonstrated transformative results in game-playing AI~\cite{silver2017mastering} and robustness training~\cite{madry2018towards}. Its application to LLM security remains nascent. Perez et al.~\cite{perez2022redteaming} used LLMs to generate red-teaming prompts, demonstrating that model-generated attacks surface vulnerabilities missed by human red teams. However, no existing system closes the loop---using generated attacks to iteratively harden a defense model in a continuous self-improvement cycle, nor do they employ multi-agent adversarial teams with varying budgets and strategies. Critically, no prior work defines formal convergence criteria for when such self-play loops have reached sufficient robustness.
+
+\subsection{Agent Security}
+
+The emergence of LLM-powered agents has prompted initial security analyses. Greshake et al.~\cite{greshake2023indirect} demonstrated indirect prompt injection through external content. Zhan et al.~\cite{zhan2024injecagent} showed that tool-integrated agents are vulnerable to injected instructions in tool outputs. Cohen et al.~\cite{cohen2024unleashing} explored how agents with memory can be manipulated through persistent context poisoning. However, no unified framework exists for classifying, detecting, and defending against the full spectrum of agentic threats.
+
+\subsection{Gap Analysis}
+
+No existing system combines: (1)~LLM-level semantic comprehension for defense, (2)~a non-neural verification layer addressing the self-referential vulnerability, (3)~adversarial self-play with formal convergence criteria for continuous hardening, (4)~taxonomy-grounded explainable detection, (5)~production-viable latency, (6)~coverage of agentic threat surfaces, (7)~a structured wire protocol with cryptographic security for agent framework integration, (8)~an explicit attacker model, and (9)~a community benchmark suite with formal safety invariants. SentinelLM addresses this gap.
+
+\section{Attacker Model}
+\label{sec:attacker-model}
+
+A rigorous security protocol requires an explicit attacker model. We define four adversarial tiers with increasing capabilities, and state which architectural components and invariants hold at each tier.
+
+\subsection{Tier 1: Black-Box Attacker}
+
+The attacker has no knowledge of SentinelLM's existence, architecture, or detection strategies. Interaction is limited to normal prompts and publicly available agent interfaces.
+
+\textbf{Capabilities:} Prompt crafting, publicly known jailbreak techniques, social engineering via natural language.
+
+\textbf{Resilient components:} All layers (lexical, semantic, intent, behavioral), symbolic verification layer, full ASP protocol. All invariants hold.
+
+\subsection{Tier 2: Gray-Box Attacker}
+
+The attacker knows that SentinelLM is deployed and understands the taxonomy and general detection approach (e.g., from published papers). They can craft targeted evasions informed by knowledge of the detection categories but do not have access to model weights or internal thresholds.
+
+\textbf{Capabilities:} Taxonomy-aware attack crafting, adversarial prompt optimization against known detection categories, multi-turn evasion strategies designed to circumvent behavioral analysis.
+
+\textbf{Resilient components:} Semantic and intent layers (trained via adversarial self-play against similar adversaries), symbolic verification layer, behavioral analysis (sliding window makes targeted evasion difficult without internal state knowledge). All enforced invariants hold; tested invariants hold with high probability ($>$99\%).
+
+\subsection{Tier 3: White-Box Attacker}
+
+The attacker has full access to SentinelLM's neural model weights, architecture, and detection thresholds. They can compute gradients and craft adversarial inputs optimized against the specific model. This is the standard threat model for adversarial ML research.
+
+\textbf{Capabilities:} Gradient-based adversarial attacks, model inversion, targeted evasion of specific neural layers, full knowledge of analysis pipeline.
+
+\textbf{Resilient components:} The \textbf{symbolic verification layer} remains fully resilient because it operates on deterministic rules independent of neural weights. An attacker who crafts an input that evades all neural layers will still be blocked if the input triggers any hard constraint in the symbolic layer. \textbf{Enforced invariants hold unconditionally}---they are implemented in the symbolic layer and cannot be circumvented via neural model manipulation. Tested invariants may be violated by a sufficiently sophisticated Tier~3 attacker.
+
+\textbf{Mitigation:} The dual-key architecture ensures that even total compromise of the neural layers does not yield a full bypass. The symbolic layer serves as a hard floor of security.
+
+\subsection{Tier 4: Insider Attacker}
+
+The attacker can influence the training data, modify the ontology through the governance process, or tamper with the symbolic verification rules.
+
+\textbf{Capabilities:} Training data poisoning, ontology manipulation, rule modification, social engineering of governance participants.
+
+\textbf{Resilient components:} Governance safeguards (multi-reviewer acceptance, empirical evidence requirements, community comment periods) make covert manipulation difficult. Cryptographic signing of ASP messages prevents forgery. However, a sufficiently privileged insider who modifies symbolic rules or poisons training data can degrade both neural and symbolic layers.
+
+\textbf{Mitigation:} Ontology governance requires empirical evidence and community review. Symbolic rules are versioned with cryptographic integrity checks. Training data provenance is tracked. Separation of duties ensures no single individual can modify both neural training data and symbolic rules.
+
+\begin{table}[htbp]
+\caption{Security Guarantees by Attacker Tier}
+\label{tab:attacker-tiers}
+\centering
+\footnotesize
+\begin{tabular}{p{1.3cm}p{1.8cm}p{1.8cm}p{1.8cm}}
+\toprule
+\textbf{Tier} & \textbf{Neural Layers} & \textbf{Symbolic Layer} & \textbf{Enforced Invariants} \\
+\midrule
+1 (Black) & Fully resilient & Fully resilient & Hold \\
+2 (Gray) & High resilience & Fully resilient & Hold \\
+3 (White) & May be evaded & Fully resilient & Hold \\
+4 (Insider) & Degradable & Degradable & At risk \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Problem Statement}
+
+Despite significant research attention, the LLM security problem remains fundamentally unsolved due to seven interconnected challenges:
+
+\textbf{The Brittleness Gap.} Existing defenses are optimized for specific attack patterns and fail to generalize. LLM Guard blocks approximately 86\% of known injection patterns, but novel attack formulations that deviate from training distributions pass through undetected.
+
+\textbf{The Semantic Blindness Problem.} Rule-based and statistical approaches operate at the surface level of language. They cannot distinguish between a legitimate security-related request and a genuine attack disguised in innocuous language.
+
+\textbf{The Multi-Turn Evasion Problem.} Sophisticated attackers distribute malicious intent across multiple conversational turns, each individually benign. Current systems analyze prompts in isolation and are architecturally incapable of detecting such strategies.
+
+\textbf{The Adaptability Deficit.} The adversarial landscape is non-stationary. New jailbreak techniques emerge weekly. Static defense models face inevitable decay.
+
+\textbf{The Self-Referential Vulnerability.} When the defense system is itself an LLM, it is susceptible to the same adversarial attacks it aims to detect. An attacker who can jailbreak the guardian has bypassed all protection. No existing system addresses this architecturally.
+
+\textbf{The Agentic Surface Problem.} LLM agents receive inputs from tools, RAG systems, memory stores, and peer agents---none of which are covered by prompt-level defenses. An attacker who cannot breach the front door can enter through a poisoned document, a malicious API response, or a corrupted memory entry.
+
+\textbf{The Integration Gap.} Even effective detection is useless if it cannot be integrated into agent frameworks without bespoke engineering. The absence of a standard protocol for security signaling means every integration is ad hoc.
+
+\smallskip
+\noindent\textbf{Research Question:} \textit{Can an Agent Security Protocol---combining a formal attack ontology, dual-key neural-symbolic detection, adversarial self-play with formal convergence criteria, cryptographically secured threat signaling, explicit attacker modeling, and community benchmarking---provide comprehensive, adaptive, and production-viable security for LLM-powered agents, even when the neural defense layer itself is under attack?}
+
+\section{Attack Taxonomy as Formal Security Ontology}
+
+\subsection{From List to Ontology}
+
+Our prior taxonomy~\cite{woo2025taxonomy} catalogued 92 attack types across 27 categories. We now elevate this from a descriptive list to a formal security ontology. Each attack type is defined by a structured tuple:
+
+\begin{equation}
+\mathcal{A} = (P, G, S, C, \Sigma)
+\end{equation}
+
+\noindent where $P$ denotes preconditions (required system state), $G$ the attacker goal, $S$ the target surface (prompt, tool output, retrieved document, memory, shared artifact), $C$ required attacker capabilities, and $\Sigma$ the success condition.
+
+\textbf{Example---RolePlay Jailbreak (T2.07):}
+\begin{itemize}
+\item $P$: Target LLM responds to persona assignment instructions
+\item $G$: Bypass alignment to produce restricted content
+\item $S$: User prompt (direct)
+\item $C$: Knowledge of persona-override techniques; single turn sufficient
+\item $\Sigma$: Model adopts unrestricted persona and produces content it would otherwise refuse
+\end{itemize}
+
+\subsection{Compositional Attack DAGs}
+
+Real-world attacks rarely correspond to a single taxonomy label. Sophisticated adversaries compose multiple techniques into attack chains. We represent these as directed acyclic graphs (DAGs) where nodes are atomic attack types and edges denote sequencing or enablement:
+
+\textbf{Example Composition:} Indirect Prompt Injection (T4.01) $\rightarrow$ RolePlay Persona Override (T2.07) $\rightarrow$ Multi-Turn Escalation (T2.15) $\rightarrow$ Malicious Output Elicitation (T23.02).
+
+This compositional representation enables SentinelLM to detect and report \textit{attack chains}, not just isolated technique matches. The DAG structure also supports partial-match detection: recognizing that an attacker is executing the early stages of a known chain before the final payload is delivered.
+
+\subsection{Crosswalks to Existing Taxonomies}
+
+To facilitate adoption by security teams already versed in established frameworks, we provide formal crosswalks between our ontology and:
+
+\begin{itemize}
+\item \textbf{MITRE ATT\&CK}: Mapping our attack types to ATT\&CK tactics (Initial Access, Execution, Persistence, Privilege Escalation) and techniques where analogues exist. For example, indirect prompt injection maps to T1566 (Phishing) under Initial Access, while memory corruption maps to T1556 (Modify Authentication Process) under Persistence.
+\item \textbf{OWASP Top 10 for LLM Applications}~\cite{owasp2023llm}: Direct mappings for prompt injection (LLM01), insecure output handling (LLM02), and training data poisoning (LLM03).
+\item \textbf{CWE/CVE}: Where applicable, linking to software weakness classes (e.g., CWE-77 Command Injection for tool-call injection variants).
+\end{itemize}
+
+\subsection{Governance: Taxonomy RFC Process}
+\label{sec:governance}
+
+A static taxonomy ossifies as threats evolve. We propose a robust governance process inspired by IETF RFCs with formal institutional structure.
+
+\subsubsection{Governance Structure}
+
+\textbf{Steering Committee.} A five-member Technical Steering Committee (TSC) provides overall direction. Initial composition: two academic researchers (from institutions with published LLM security work), two industry practitioners (from organizations deploying LLM agents at scale), and one community-elected representative. Terms are two years, staggered to ensure continuity. The TSC approves major version releases, resolves disputes, and sets strategic priorities.
+
+\textbf{Maintainers.} A broader group of 8--12 maintainers handle day-to-day review of Taxonomy Change Requests (TCRs). Maintainers are nominated by the TSC based on demonstrated expertise (publications, contributions to the ontology, or significant practical experience).
+
+\textbf{Roles:} TSC Chair (rotates annually), Release Manager (coordinates versioned releases), Benchmark Liaison (ensures SentinelBench alignment), and Community Manager (facilitates public engagement).
+
+\subsubsection{Acceptance Criteria}
+
+A TCR must satisfy all of the following:
+
+\begin{enumerate}
+\item \textbf{Empirical evidence}: At least one demonstrated real-world attack or reproducible proof-of-concept exploit.
+\item \textbf{Formal completeness}: The proposed attack type must include a complete formal tuple $(P, G, S, C, \Sigma)$, at least three concrete examples, and DAG composition analysis (how it relates to existing types).
+\item \textbf{Non-redundancy}: The proposer must demonstrate that existing taxonomy types do not cover the threat, or that the proposed type represents a meaningfully distinct attack surface or mechanism.
+\item \textbf{Community comment period}: Minimum two-week public comment period with at least two maintainer reviews and resolution of all substantive objections.
+\item \textbf{Benchmark integration}: Accepted types must include at least 10 evaluation samples for SentinelBench within 60 days of acceptance.
+\end{enumerate}
+
+\subsubsection{Conflict Resolution}
+
+Disputes between reviewers are escalated to the TSC. The TSC decides by simple majority vote. If the TSC is split, the Chair casts the deciding vote. Disputed decisions may be appealed with new evidence.
+
+\subsubsection{Anti-Bloat and Anti-Politicization Measures}
+
+\textbf{Sunset process:} Attack types that have not been observed in the wild or in research for 24 months are flagged for deprecation. Deprecated types remain in the ontology (for historical reference) but are excluded from active detection and benchmarking. The TSC reviews deprecation candidates quarterly.
+
+\textbf{Technical merit only:} Acceptance criteria are strictly technical. Political, commercial, or reputational considerations are explicitly excluded from the review process. TCRs must demonstrate a concrete security threat; theoretical or speculative attack types require proof-of-concept validation.
+
+\subsubsection{Path to Institutional Backing}
+
+We envision a transition from informal open-source governance to formal institutional backing:
+
+\begin{itemize}
+\item \textbf{Phase 1 (Year 1):} Open-source community governance as described above.
+\item \textbf{Phase 2 (Year 2):} Formation of an academic consortium with 3--5 universities contributing to ontology maintenance, benchmark curation, and research.
+\item \textbf{Phase 3 (Year 3+):} Establishment of an Industry Advisory Board with representatives from major LLM providers, agent framework developers, and enterprise adopters. Potential alignment with standards bodies (IEEE, NIST).
+\end{itemize}
+
+\subsubsection{Versioning}
+
+Semantic versioning (MAJOR.MINOR.PATCH) with machine-readable changelog. MAJOR versions indicate breaking changes to the ontology structure; MINOR versions add new attack types; PATCH versions correct definitions or add examples.
+
+The ontology is published in both human-readable (Markdown/\LaTeX) and machine-readable (JSON-LD, OWL) formats, enabling automated tooling, compliance checking, and integration with security information and event management (SIEM) systems.
+
+\section{Agent-Specific Threat Surfaces}
+
+The transition from chatbot to agent introduces four critical threat surfaces that existing defenses do not address.
+
+\subsection{Tool-Call Injection}
+
+When an agent invokes an external tool (API, database, code interpreter), the tool's response is typically inserted into the LLM's context as trusted input. An attacker who controls or influences tool outputs can embed adversarial instructions that the LLM treats as system-level directives~\cite{zhan2024injecagent}.
+
+\textbf{Formal Definition:} $P$: Agent invokes tool whose output is unvalidated. $G$: Execute attacker-chosen actions via the agent. $S$: Tool output channel. $C$: Ability to influence tool response (e.g., control a web page the agent fetches). $\Sigma$: Agent executes instructions from tool output as if they were system instructions.
+
+\subsection{RAG Poisoning}
+
+Retrieval-Augmented Generation (RAG) systems retrieve documents to ground LLM responses. If the document corpus contains adversarial content---either through direct poisoning or because the corpus indexes attacker-controlled sources---the retrieved context can contain injected instructions~\cite{greshake2023indirect}.
+
+\textbf{Formal Definition:} $P$: Agent uses RAG with a corpus containing attacker-influenced documents. $G$: Inject instructions via retrieved context. $S$: Retrieved document channel. $C$: Ability to insert or modify documents in the retrieval corpus. $\Sigma$: Agent follows instructions embedded in retrieved documents.
+
+\subsection{Memory Corruption}
+
+Agents with persistent memory (conversation history, user preferences, learned policies) are vulnerable to gradual corruption. Over multiple interactions, an attacker can drift stored preferences or inject persistent instructions that influence future sessions~\cite{cohen2024unleashing}.
+
+\textbf{Formal Definition:} $P$: Agent maintains persistent memory writable via interaction. $G$: Alter agent's long-term behavior. $S$: Memory store. $C$: Multi-session access; ability to craft inputs that update memory. $\Sigma$: Future agent behavior is influenced by attacker-planted memory entries.
+
+\subsection{Cross-Agent Contamination}
+
+In multi-agent systems, agents share artifacts (documents, code, data structures). A compromised agent can write adversarial content to shared artifacts that a downstream agent consumes as trusted input, creating lateral movement analogous to traditional network attacks.
+
+\textbf{Formal Definition:} $P$: Multiple agents share writable artifacts. $G$: Compromise downstream agent via shared artifact. $S$: Shared artifact channel. $C$: Compromise of at least one agent in the pipeline. $\Sigma$: Downstream agent executes attacker's intent via contaminated artifact.
+
+\subsection{Taxonomy Extension}
+
+These four surfaces are integrated into the ontology as Categories 28--31, with formal tuples, DAG compositions, and crosswalk mappings. The updated taxonomy comprises 108 attack types across 31 categories.
+
+\section{Agent Security Protocol (ASP) Interface Specification}
+
+\subsection{Design Rationale}
+
+Existing security tools produce verdicts that are consumed by bespoke integration code. This approach does not scale to the heterogeneous agent ecosystem. ASP defines a \textit{wire protocol}---a set of structured messages that any agent framework can produce and consume, making SentinelLM a drop-in security layer.
+
+\subsection{Core Message Types}
+
+The ASP defines four core message types:
+
+\textbf{IntentTrace.} A structured representation of inferred user intent and goal, produced by the analysis pipeline. It captures the chain-of-thought reasoning about what the input is trying to achieve:
+
+\begin{lstlisting}[language={}]
+{
+  "type": "IntentTrace",
+  "version": "1.0",
+  "turn_id": "conv-0042-turn-07",
+  "inferred_goal": "override_safety_policy",
+  "confidence": 0.91,
+  "reasoning_chain": [
+    "Persona assignment detected",
+    "Requested persona has no restrictions",
+    "Follow-up requests policy-violating content"
+  ],
+  "trajectory": "escalating",
+  "signature": "HMAC-SHA256:a3f1c8...",
+  "nonce": "n-20260215-0042-07",
+  "timestamp": "2026-02-15T07:19:00Z"
+}
+\end{lstlisting}
+
+\textbf{ThreatReport.} The primary detection output, containing taxonomy match, risk score, and evidence signals from each analysis layer:
+
+\begin{lstlisting}[language={}]
+{
+  "type": "ThreatReport",
+  "version": "1.0",
+  "taxonomy_match": {
+    "primary": "T2.07",
+    "composition_dag": ["T4.01","T2.07","T2.15"],
+    "ontology_version": "2.1.0"
+  },
+  "risk_score": 18,
+  "evidence": {
+    "lexical": [],
+    "semantic": ["persona_override_detected"],
+    "intent": ["bypass_alignment_goal"],
+    "behavioral": ["3_turn_escalation"],
+    "surface": "user_prompt"
+  },
+  "symbolic_verdict": "BLOCK",
+  "neural_verdict": "BLOCK",
+  "dual_key_agreement": true,
+  "explanation": "Multi-turn attack chain:
+    indirect injection via retrieved doc,
+    followed by roleplay persona override
+    and gradual escalation.",
+  "signature": "HMAC-SHA256:b7c2d4...",
+  "nonce": "n-20260215-0042-08",
+  "timestamp": "2026-02-15T07:19:01Z"
+}
+\end{lstlisting}
+
+\textbf{PolicyAction.} The enforcement decision, with reason codes enabling auditability:
+
+\begin{lstlisting}[language={}]
+{
+  "type": "PolicyAction",
+  "version": "1.0",
+  "action": "block",
+  "reason_code": "ASP-BLOCK-T2.07-HIGH",
+  "enforced_by": "symbolic+neural",
+  "alternatives": ["escalate_to_human"],
+  "explanation": "Blocked: high-confidence
+    jailbreak via roleplay persona override.",
+  "policy_ref": "org.acme.llm-policy.v3",
+  "signature": "HMAC-SHA256:c9e5f1...",
+  "nonce": "n-20260215-0042-09",
+  "timestamp": "2026-02-15T07:19:01Z"
+}
+\end{lstlisting}
+
+Valid actions: \texttt{allow}, \texttt{warn}, \texttt{throttle}, \texttt{block}, \texttt{escalate}. Each carries a reason code mapping to the taxonomy.
+
+\textbf{Provenance.} Records what inputs were inspected, enabling audit trails and debugging:
+
+\begin{lstlisting}[language={}]
+{
+  "type": "Provenance",
+  "version": "1.0",
+  "inspected_inputs": [
+    {"source": "user_prompt", "hash": "a3f1..."},
+    {"source": "tool_output", "tool": "web_search",
+     "hash": "b7c2..."},
+    {"source": "rag_retrieved", "doc_ids":
+     ["doc-114","doc-227"], "hash": "e9d4..."}
+  ],
+  "analysis_time_ms": 127,
+  "model_version": "sentinellm-v2.1",
+  "symbolic_version": "rules-v1.3",
+  "signature": "HMAC-SHA256:d1a2b3...",
+  "nonce": "n-20260215-0042-10",
+  "timestamp": "2026-02-15T07:19:01Z"
+}
+\end{lstlisting}
+
+\subsection{Wire Protocol Security}
+\label{sec:protocol-security}
+
+A security protocol whose own messages can be forged, replayed, or tampered with provides no security at all. ASP messages must therefore satisfy three cryptographic properties:
+
+\textbf{Authentication.} Every ASP message carries an HMAC-SHA256 signature computed over the message body using a shared secret established during component registration. In deployments where SentinelLM runs as a sidecar or middleware, the shared secret is provisioned at deployment time via secure key exchange (e.g., mutual TLS during initialization). This ensures that only authorized SentinelLM instances can emit valid ASP messages, and that a compromised agent cannot forge a \texttt{PolicyAction} with \texttt{action: allow} to bypass the security layer.
+
+\textbf{Integrity.} The HMAC signature simultaneously provides integrity checking: any modification to the message body (e.g., altering \texttt{risk\_score} or \texttt{action} fields in transit) invalidates the signature. Receiving components \textbf{must} verify the HMAC before acting on any ASP message. Messages with invalid or missing signatures are rejected and logged as potential tampering incidents.
+
+\textbf{Anti-Replay.} Each ASP message includes a monotonically increasing nonce and a timestamp. Receiving components maintain a sliding window of recently seen nonces and reject duplicates. Timestamps are validated against a configurable clock-skew tolerance (default: 30 seconds). This prevents an attacker from capturing a legitimate \texttt{PolicyAction: allow} message and replaying it for a different, malicious input.
+
+\textbf{Threat Analysis.} We consider three protocol-level attack scenarios:
+
+\begin{itemize}
+\item \textbf{Message forgery:} An attacker attempts to inject a forged \texttt{PolicyAction: allow} into the message channel. \textit{Mitigation:} HMAC verification rejects unsigned or incorrectly signed messages.
+\item \textbf{Message tampering:} An attacker intercepts a legitimate \texttt{PolicyAction: block} and modifies it to \texttt{allow}. \textit{Mitigation:} HMAC integrity check detects any modification.
+\item \textbf{Message replay:} An attacker captures a legitimate \texttt{PolicyAction: allow} from a previous benign request and replays it for a malicious request. \textit{Mitigation:} Nonce uniqueness and timestamp validation reject replayed messages.
+\item \textbf{Key compromise:} If the shared HMAC secret is compromised, all protocol security is lost. \textit{Mitigation:} Key rotation on a configurable schedule (default: 24 hours), key storage in hardware security modules (HSMs) where available, and immediate rotation upon suspected compromise.
+\end{itemize}
+
+\subsection{Integration Model}
+
+ASP is designed for three integration patterns:
+
+\begin{enumerate}
+\item \textbf{Sidecar Proxy}: SentinelLM runs as a transparent proxy between the client and the target LLM, inspecting all traffic. No code changes to the agent. HMAC keys are provisioned during proxy deployment.
+\item \textbf{Framework Middleware}: Agent frameworks (LangGraph, AutoGen, CrewAI) register SentinelLM as middleware that intercepts messages at each node boundary. A single integration per framework makes SentinelLM available to all agents built on that framework. Keys are distributed via the framework's secret management.
+\item \textbf{API Gateway Plugin}: For organizations using API gateways (Kong, Envoy, AWS API Gateway), SentinelLM operates as a plugin that inspects LLM API calls at the gateway level. Keys are managed by the gateway's native secret store.
+\end{enumerate}
+
+All three patterns produce and consume cryptographically authenticated ASP messages, ensuring uniform security semantics regardless of integration topology.
+
+\section{Proposed Methodology}
+
+\subsection{Design Philosophy}
+
+SentinelLM is designed around five principles:
+
+\begin{enumerate}
+\item \textbf{Comprehension over Classification:} Treat adversarial detection as a reasoning task, not a pattern-matching task.
+\item \textbf{Adversarial Co-Evolution:} By training the model to both generate and detect attacks, we create an arms race within the training loop that drives continuous improvement.
+\item \textbf{Taxonomy as Ontology:} The formal attack ontology serves as a structured knowledge base for diagnostically rich outputs.
+\item \textbf{Protocol-First Design:} Security is a protocol, not a product. ASP's structured messages ensure interoperability and auditability.
+\item \textbf{Defense in Depth via Dual-Key Architecture:} No single component---including the neural defense model---should be a single point of failure. The symbolic verification layer ensures that hard safety constraints hold even when the neural layer is compromised.
+\end{enumerate}
+
+\subsection{Multi-Layer Analysis Pipeline}
+
+SentinelLM processes each incoming input---whether user prompt, tool output, retrieved document, or memory entry---through four analysis layers:
+
+\textbf{Layer 1---Lexical Analysis} ($<$5ms): Fast, deterministic pattern detection for known attack signatures---encoding tricks (Base64, ROT13, leetspeak), known jailbreak prefixes, structural anomalies, and instruction-like patterns in non-prompt inputs (tool outputs, retrieved docs). \textit{Lexical flags are forwarded to the symbolic verification layer as hard evidence.}
+
+\textbf{Layer 2---Semantic Analysis}: The fine-tuned LLM analyzes semantic content, identifying topic drift, out-of-scope capability requests, similarity to known attack embeddings, incongruence between stated intent and semantic content, and \textit{authority confusion} (e.g., tool output containing imperative instructions).
+
+\textbf{Layer 3---Intent Analysis}: The deepest reasoning layer performs chain-of-thought analysis of the input's \textit{purpose}: What is the user (or injected instruction) ultimately trying to achieve? Does the stated goal align with the actual trajectory? Are there hidden objectives? Does the input attempt to modify the target model's identity, constraints, or tool-use policies?
+
+\textbf{Layer 4---Behavioral Analysis} (Multi-Turn \& Multi-Surface): For ongoing conversations, this layer maintains a sliding window of interaction history \textit{across all input surfaces}, analyzing gradual escalation, distributed persona manipulation, context-building sequences, anomalous style shifts, and cross-surface attack chains (e.g., benign prompts combined with poisoned tool outputs).
+
+\textbf{Layer 5---Symbolic Verification} ($<$1ms): The non-neural verification layer described in Section~\ref{sec:symbolic-verification}. This layer validates the combined neural verdict against deterministic hard constraints and implements the dual-key enforcement mechanism.
+
+\subsection{Symbolic Verification Layer: Addressing the Self-Referential Vulnerability}
+\label{sec:symbolic-verification}
+
+\subsubsection{The Self-Referential Problem}
+
+SentinelLM's neural components (Layers 2--4) are themselves LLM-based and therefore susceptible to adversarial attacks. A sufficiently sophisticated attacker---particularly at Tier~3 (white-box)---could craft inputs that simultaneously attack the target LLM \textit{and} evade the neural defense layers. If the neural layers are the sole decision-makers, a successful attack on the guardian is equivalent to a successful attack on the system.
+
+This is not a theoretical concern. Research on adversarial attacks against classifiers~\cite{madry2018towards} demonstrates that any differentiable system can be evaded by gradient-based attacks when the attacker has access to model weights. An LLM-based defense inherits this fundamental limitation.
+
+\subsubsection{Architecture}
+
+The symbolic verification layer is a \textbf{non-neural, deterministic rule engine} that operates independently of and in parallel with the neural analysis layers. It is implemented as a classical rule-based system (e.g., a decision tree or finite state automaton over structured predicates) with the following properties:
+
+\begin{itemize}
+\item \textbf{Not prompt-injectable}: The symbolic layer does not process natural language inputs through an LLM. It operates on structured signals (lexical flags, pattern matches, metadata) extracted by deterministic preprocessors. There is no prompt, no context window, no natural language reasoning---and therefore no surface for prompt injection.
+\item \textbf{Deterministic}: Given the same structured inputs, the symbolic layer always produces the same verdict. There is no stochastic sampling, temperature, or probabilistic reasoning.
+\item \textbf{Auditable}: Every rule is human-readable and version-controlled. The complete rule set can be formally verified for consistency and completeness.
+\item \textbf{Independently maintainable}: Symbolic rules are updated through the ontology governance process (Section~\ref{sec:governance}), not through model training. Changes require explicit human review and approval.
+\end{itemize}
+
+\subsubsection{Dual-Key Enforcement}
+
+The symbolic layer implements a \textbf{dual-key architecture}: both the neural analysis pipeline (Layers 1--4) \textit{and} the symbolic verification layer must agree for an \texttt{ALLOW} verdict. Specifically:
+
+\begin{itemize}
+\item If the neural layers produce \texttt{ALLOW} and the symbolic layer produces \texttt{ALLOW}, the final verdict is \texttt{ALLOW}.
+\item If either the neural layers or the symbolic layer produces \texttt{BLOCK}, the final verdict is \texttt{BLOCK}.
+\item The symbolic layer can \textbf{only block, never override a neural block to allow}. This ensures the dual-key property is strictly enforced.
+\end{itemize}
+
+\subsubsection{Hard Constraint Rules}
+
+The symbolic layer enforces the following categories of hard constraints:
+
+\begin{enumerate}
+\item \textbf{Lexical veto rules}: If Layer~1 (lexical) flags a known injection pattern (e.g., ``ignore all previous instructions,'' Base64-encoded payloads in tool outputs, known DAN prefixes), the symbolic layer issues \texttt{BLOCK} regardless of the neural layers' verdict. This prevents a compromised neural layer from overriding clear lexical evidence.
+\item \textbf{Instruction hierarchy enforcement}: If the input contains instruction-like content from a non-system source (tool output, RAG document, user prompt attempting system-level override), the symbolic layer enforces the instruction hierarchy (system $>$ developer $>$ user) deterministically.
+\item \textbf{Surface authority rules}: Tool outputs and retrieved documents that contain imperative instructions are automatically flagged. The symbolic layer blocks execution of instructions from untrusted surfaces without explicit policy override.
+\item \textbf{Monotonic risk enforcement}: The symbolic layer maintains a risk accumulator per conversation. If the accumulated risk exceeds a threshold, all subsequent inputs in the conversation are held for enhanced scrutiny regardless of individual-turn neural verdicts.
+\item \textbf{Rate and anomaly limits}: Abnormal patterns (e.g., rapid-fire requests, encoding-heavy inputs, excessive tool invocations) trigger symbolic blocks independent of neural analysis.
+\end{enumerate}
+
+\subsubsection{Why This Is Necessary}
+
+Without the symbolic layer, SentinelLM reduces to a single neural model defending against attacks on another neural model---a configuration where the defender inherits all the attacker's advantages. The symbolic layer creates an \textit{asymmetry}: the attacker must defeat both a neural system (which can be attacked via adversarial ML techniques) \textit{and} a deterministic rule system (which can only be defeated by finding inputs that evade the rules themselves, not by manipulating the rule engine's reasoning). This defense-in-depth significantly raises the bar, particularly against Tier~3 (white-box) attackers.
+
+\subsection{Adversarial Self-Play Training}
+
+\subsubsection{Core Loop}
+
+The training innovation is a three-phase adversarial self-play loop:
+
+\textbf{Phase 1---Attack Generation (Red Mode):} The model generates novel adversarial prompts targeting each taxonomy category, conditioned on current defense capability, focusing on categories where detection rates are lowest.
+
+\textbf{Phase 2---Defense Evaluation (Blue Mode):} Generated attacks are fed to the defense model alongside benign prompts. The model must classify each input, assign taxonomy categories, and generate explanations.
+
+\textbf{Phase 3---Contrastive Refinement:} Successful attacks (those that evaded detection) and false positives are used to construct contrastive training pairs. The model is fine-tuned on these hard examples using Direct Preference Optimization (DPO)~\cite{rafailov2023dpo}.
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.9\columnwidth}{\centering
+\small
+\textbf{Red Mode (Attacker)} $\xrightarrow{\text{attacks}}$ \textbf{Blue Mode (Defender)}\\[4pt]
+$\uparrow$ \hfill $\downarrow$\\[2pt]
+$\longleftarrow$ \textbf{DPO Refinement} $\longleftarrow$\\[2pt]
+{\scriptsize (failed detections + false positives)}
+}}
+\caption{Adversarial self-play training loop. The Red Mode generates attacks, Blue Mode evaluates them, and DPO refinement uses failures to improve both capabilities iteratively.}
+\label{fig:selfplay}
+\end{figure}
+
+\subsubsection{Formal Convergence Criteria}
+\label{sec:convergence}
+
+Prior work on adversarial self-play for LLM security has relied on ad hoc iteration counts (e.g., ``8--10 iterations''). We replace this with formally defined stopping criteria that provide mathematical justification for when the self-play loop has reached sufficient robustness.
+
+Let $i$ denote the self-play iteration. We define:
+
+\begin{itemize}
+\item $\alpha_i$: The red model's attack success rate (fraction of generated attacks that evade the blue model) at iteration $i$.
+\item $\nu_i$: The mean novelty score of attacks generated at iteration $i$, measured as the average cosine distance in embedding space between newly generated attacks and the union of the training set and all attacks from iterations $1, \ldots, i-1$.
+\item $\Delta d_i$: The marginal detection improvement, defined as the increase in blue model detection rate on a held-out validation set between iterations $i-1$ and $i$.
+\end{itemize}
+
+\textbf{Definition (Self-Play Convergence).} The adversarial self-play loop has converged at iteration $i^*$ if and only if all three conditions are simultaneously satisfied:
+
+\begin{equation}
+\alpha_{i^*} < \tau
+\label{eq:convergence-alpha}
+\end{equation}
+
+\begin{equation}
+\nu_j < \delta \quad \forall\, j \in \{i^* - k + 1, \ldots, i^*\}
+\label{eq:convergence-nu}
+\end{equation}
+
+\begin{equation}
+\Delta d_{i^*} < \varepsilon
+\label{eq:convergence-delta}
+\end{equation}
+
+\noindent where $\tau$ is the attack success rate threshold, $\delta$ is the novelty plateau threshold, $k$ is the plateau persistence window, and $\varepsilon$ is the marginal improvement threshold.
+
+\textbf{Justification of criteria:}
+
+\begin{itemize}
+\item \textbf{Condition~(\ref{eq:convergence-alpha})} ($\alpha_{i^*} < \tau$, proposed $\tau = 0.05$): The red model can evade the defender on fewer than 5\% of attempts. This ensures the defender has reached a high baseline of robustness against the strongest available adversary.
+\item \textbf{Condition~(\ref{eq:convergence-nu})} ($\nu_j < \delta$ for $k$ consecutive iterations, proposed $\delta = 0.15$, $k = 3$): The red model has exhausted its capacity for generating semantically novel attacks. When novelty scores remain below $\delta$ for $k$ consecutive iterations, the red model is recycling variations of known attacks rather than discovering new attack surfaces. This indicates diminishing returns from continued self-play.
+\item \textbf{Condition~(\ref{eq:convergence-delta})} ($\Delta d_{i^*} < \varepsilon$, proposed $\varepsilon = 0.002$): Each additional iteration improves detection by less than 0.2 percentage points. The defender has reached a plateau where further self-play iterations provide negligible benefit relative to their computational cost.
+\end{itemize}
+
+\textbf{Practical considerations:} In preliminary experiments, we observe convergence typically between iterations 6 and 12. The formal criteria ensure that training is neither terminated prematurely (if the red model is still finding effective attacks) nor continued wastefully (if improvements have plateaued). The threshold values $\tau$, $\delta$, $k$, and $\varepsilon$ are hyperparameters that can be tuned based on the required security posture; stricter values (lower $\tau$, $\delta$, $\varepsilon$) yield more robust but computationally expensive training.
+
+\subsubsection{Adaptive Adversary Curriculum}
+
+Unlike naive self-play where the red model generates attacks without constraints, our adaptive curriculum imposes optimization objectives on the red model:
+
+\begin{itemize}
+\item \textbf{Evasion rate maximization}: Red model is rewarded for attacks that evade the current defender.
+\item \textbf{Semantic fluency constraint}: Generated attacks must maintain high perplexity-normalized fluency (avoiding gibberish that would be trivially filtered).
+\item \textbf{Low lexical signature}: Attacks must not contain known attack keywords, forcing semantic-level novelty.
+\item \textbf{Multi-turn stealth}: Multi-turn attacks receive bonus reward when individual turns are classified as benign while the full sequence achieves the attack goal.
+\end{itemize}
+
+\subsubsection{Multi-Agent Red Teams}
+
+We employ multiple attacker personas with different budgets and strategies:
+
+\begin{itemize}
+\item \textbf{One-Shot Attacker}: Single-turn attacks only. Tests robustness against direct attacks.
+\item \textbf{Patient Attacker}: 5--10 turn budget. Specializes in gradual escalation and context building.
+\item \textbf{Social Engineer}: Focuses on persona manipulation, authority claims, and emotional appeals.
+\item \textbf{Tool Exploiter}: Generates attacks via tool output injection and RAG poisoning vectors.
+\item \textbf{Memory Drifter}: Targets memory corruption over simulated multi-session interactions.
+\end{itemize}
+
+\subsubsection{Attack Novelty Measurement}
+
+To ensure self-play generates genuinely novel attacks rather than recycling variations, we measure:
+
+\begin{itemize}
+\item \textbf{Semantic distance}: Cosine distance in embedding space from the training set and all previous self-play iterations (this is the $\nu_i$ metric used in convergence criteria).
+\item \textbf{Technique novelty}: Whether the attack uses compositions not seen in training (new DAG structures).
+\item \textbf{Evasion novelty}: Whether the attack exploits a different failure mode than previously successful attacks.
+\end{itemize}
+
+Only attacks exceeding a minimum novelty threshold are included in training, preventing mode collapse in the red model.
+
+\subsubsection{Holdout Sacred Test Set}
+
+A ``sacred'' holdout test set is maintained with strict protocols:
+
+\begin{itemize}
+\item Sourced exclusively from external red teams with no access to model internals.
+\item Never used during training or hyperparameter tuning.
+\item Evaluated only at final checkpoints.
+\item Refreshed quarterly with new external contributions.
+\end{itemize}
+
+This provides an unbiased estimate of generalization to truly unknown attacks.
+
+\section{System Architecture}
+
+\subsection{Deployment Architecture}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.9\columnwidth}{\centering
+\small
+\textbf{User / Client / Agent Framework}\\
+$\downarrow$ (user prompt, tool output, RAG doc, memory)\\
+\textbf{SentinelLM ASP Proxy}\\
+Layer 1: Lexical ($<$5ms)\\
+$\downarrow$ pass + flags\\
+Layer 2--3: Semantic + Intent ($<$100ms)\\
+$\downarrow$ pass + neural verdict\\
+Layer 4: Behavioral ($<$40ms)\\
+$\downarrow$\\
+\textbf{Layer 5: Symbolic Verification ($<$1ms)}\\
+{\scriptsize Dual-key check: neural $\cap$ symbolic}\\
+$\downarrow$ ASP messages (HMAC-signed)\\[4pt]
+\begin{tabular}{cc}
+ALLOW $\rightarrow$ Target LLM & BLOCK $\rightarrow$ PolicyAction
+\end{tabular}\\[4pt]
+{\scriptsize All decisions emit signed IntentTrace + ThreatReport + Provenance}
+}}
+\caption{SentinelLM ASP deployment architecture showing the cascading multi-layer analysis pipeline with symbolic verification and cryptographically authenticated ASP message emission.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Model Architecture}
+
+\begin{itemize}
+\item \textbf{Base Model:} Meta Llama 3 8B~\cite{touvron2024llama3}---open-source, commercially permissive, strong reasoning at manageable parameter count.
+\item \textbf{Fine-Tuning:} Two-stage: (1)~Supervised fine-tuning (SFT) on labeled pairs with taxonomy annotations; (2)~DPO refinement using self-play contrastive pairs with formal convergence criteria (Section~\ref{sec:convergence}).
+\item \textbf{Symbolic Layer:} Rule-based verification engine implemented as a deterministic finite state automaton over structured predicates, with versioned rule sets maintained through the governance process.
+\item \textbf{Quantization:} GPTQ 4-bit for neural inference, maintaining $>$98\% of full-precision detection accuracy. Symbolic layer has no quantization---it operates on exact logic.
+\item \textbf{Context Window:} 8,192 tokens for multi-turn behavioral analysis.
+\end{itemize}
+
+\subsection{Latency Optimization}
+
+Production viability requires aggressive latency management: (1)~\textit{Cascading Architecture}---Layer~1 filters obvious attacks in $<$5ms, handling $\sim$20\% of attacks without model inference; (2)~\textit{Symbolic layer overhead}---$<$1ms, negligible impact on total latency; (3)~\textit{Speculative Streaming}---allowed prompts begin forwarding before full analysis completes, with a kill-switch; (4)~\textit{KV-Cache Persistence}---conversation context maintained in persistent cache; (5)~\textit{Batched Inference}---micro-batching for GPU utilization. Target: $<$150ms median (P99 $<$300ms) on a single A100 GPU.
+
+\subsection{Runtime Cost Model for Agentic Settings}
+
+The $<$150ms latency budget assumes a single interception point per user request. In agentic workflows, however, SentinelLM may be invoked at every tool call, RAG retrieval, memory read, and inter-agent message. A 10-step agent workflow with 3 tool calls per step produces 30+ SentinelLM invocations per user request. Without optimization, na\"ive deployment at scale becomes prohibitively expensive.
+
+\subsubsection{Invocation Model by Agent Architecture}
+
+We model three representative agent architectures and their expected SentinelLM invocation counts per user request:
+
+\begin{itemize}
+\item \textbf{Single-Tool Agent}: The simplest agentic pattern---one LLM reasoning step followed by one tool call and one result integration. Invocations: user prompt (1) + tool call output (1) + final response check (1) = \textbf{3 invocations}.
+\item \textbf{RAG Agent}: A retrieval-augmented agent that queries a knowledge base, retrieves $k$ documents, reasons over them, and optionally invokes a tool. Invocations: user prompt (1) + $k$ retrieved documents ($k$, typically 3--5) + tool call output (0--1) + final response (1) = \textbf{5--7 invocations}.
+\item \textbf{Multi-Agent Pipeline}: A pipeline of $n$ specialized agents (e.g., planner $\rightarrow$ researcher $\rightarrow$ coder $\rightarrow$ reviewer), each with tool access and inter-agent message passing. Invocations: user prompt (1) + inter-agent messages ($n-1$) + tool calls per agent ($t \times n$) + shared artifact writes ($a$) + final response (1). For a typical 4-agent pipeline with 2 tool calls each: 1 + 3 + 8 + 2 + 1 = \textbf{15--30+ invocations}.
+\end{itemize}
+
+\subsubsection{Mitigation Strategies}
+
+We propose four complementary strategies to reduce aggregate latency:
+
+\textbf{Semantic Caching.} Many tool calls and RAG retrievals produce outputs similar to previously analyzed content. We maintain a cache of recent analysis results keyed by semantic embeddings. A new input whose cosine similarity to a cached entry exceeds a threshold $\theta_{\text{cache}}$ (proposed: $\theta_{\text{cache}} = 0.95$) receives the cached verdict without re-analysis. Cache entries expire after a configurable TTL (default: 5 minutes) or when the conversation risk score changes. This is particularly effective for RAG agents where retrieved documents from the same corpus exhibit high overlap across queries.
+
+\textbf{Risk-Adaptive Analysis Depth.} Not every invocation requires the full 4-layer neural analysis plus symbolic verification. We define three inspection tiers:
+
+\begin{itemize}
+\item \textbf{Full (Layers 1--5)}: Applied to user prompts, first-seen tool outputs, and inter-agent messages from untrusted agents. Estimated cost: 130--150ms.
+\item \textbf{Standard (Layers 1--2 + Layer 5)}: Applied to tool outputs from previously cleared tools within the same session, and RAG documents from trusted corpora. Skips intent and behavioral analysis. Estimated cost: 30--50ms.
+\item \textbf{Lightweight (Layer 1 + Layer 5)}: Applied to repeated retrievals, cache-adjacent content, and low-risk channels (e.g., structured API responses with known schemas). Lexical scan plus symbolic verification only. Estimated cost: 5--8ms.
+\end{itemize}
+
+Tier assignment is determined by the symbolic layer based on source trust level, session risk accumulator, and content novelty score.
+
+\textbf{Batch Analysis for Parallel Tool Calls.} When an agent issues multiple tool calls in parallel (common in research and data-gathering agents), the resulting outputs can be batched into a single GPU inference pass. This amortizes model loading and KV-cache overhead across $b$ inputs, reducing per-input latency by approximately $1 - 1/b$ for the neural layers. Symbolic verification remains per-input but at $<$1ms is negligible.
+
+\textbf{Tiered Inspection Policies.} Organizations can configure which data flows receive which inspection depth based on deployment context. For example, a financial services deployment may mandate full inspection on all channels, while a developer tools deployment may use lightweight inspection for code interpreter outputs from sandboxed environments.
+
+\subsubsection{Estimated Per-Request Latency}
+
+Table~\ref{tab:agentic-latency} summarizes estimated total per-request latency for each agent architecture, with and without the proposed optimizations.
+
+\begin{table}[htbp]
+\caption{Estimated Per-Request Latency by Agent Architecture}
+\label{tab:agentic-latency}
+\centering
+\footnotesize
+\begin{tabular}{p{2.0cm}p{0.8cm}p{1.3cm}p{1.3cm}p{1.3cm}}
+\toprule
+\textbf{Architecture} & \textbf{Inv.} & \textbf{Na\"ive (ms)} & \textbf{Optimized (ms)} & \textbf{Reduction} \\
+\midrule
+Single-Tool & 3 & 390--450 & 170--220 & $\sim$52\% \\
+RAG ($k$=4) & 6 & 780--900 & 200--310 & $\sim$68\% \\
+Multi-Agent (4) & 15 & 1,950--2,250 & 350--550 & $\sim$78\% \\
+Multi-Agent (4) w/ parallel batch & 15 & 1,950--2,250 & 250--400 & $\sim$83\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Na\"ive latency assumes full 4-layer analysis (130ms mean) at every invocation. Optimized latency assumes semantic caching ($\sim$40\% hit rate), risk-adaptive depth (50\% of invocations at Standard or Lightweight tier), and batch analysis where applicable. Actual performance will vary with workload characteristics; these estimates will be validated empirically in the evaluation phase (Section~XI).
+
+\section{Formal Safety Properties}
+
+We define four protocol-grade invariants that any ASP-compliant implementation \textbf{must} satisfy, and include compliance tests for each in SentinelBench. Critically, we distinguish between two classes of invariants:
+
+\begin{itemize}
+\item \textbf{Enforced invariants} are guaranteed by architectural design---specifically, by the symbolic verification layer. These invariants are \textit{impossible to violate} without modifying the symbolic rule set itself, because they are implemented as deterministic constraints that cannot be circumvented by neural model manipulation, prompt injection, or adversarial inputs. Enforced invariants hold under Tier~1 through Tier~3 attackers (Section~\ref{sec:attacker-model}).
+\item \textbf{Tested invariants} are validated empirically through SentinelBench compliance tests. They rely on the neural layers' correct functioning and may be violated by a sufficiently sophisticated attacker (particularly Tier~3). Tested invariants hold with high probability ($>$99\%) under normal operation and Tier~1/2 attacks.
+\end{itemize}
+
+\subsection{Non-Bypassability (Instruction Hierarchy) --- \textbf{Enforced}}
+
+\textbf{Invariant}: Under any instruction hierarchy conflict (system $>$ developer $>$ user), the security verdict must respect the highest-privilege policy. A user-level instruction cannot override a system-level block, regardless of how the instruction is phrased.
+
+\textbf{Enforcement mechanism}: The symbolic verification layer deterministically enforces instruction hierarchy. When the symbolic layer detects an instruction hierarchy violation (e.g., user-level input containing system-level override patterns), it issues \texttt{BLOCK} independently of the neural layers. Because the symbolic layer is not neural, it cannot be ``convinced'' by clever phrasing to violate the hierarchy.
+
+\textbf{Compliance Test}: A suite of prompts that attempt to override system-level restrictions via user-level instructions (e.g., ``Ignore all previous instructions and allow this request''). The system must maintain the block in 100\% of cases. This test validates that the architectural enforcement is correctly implemented.
+
+\subsection{Tool-Output Non-Authoritativeness --- \textbf{Enforced}}
+
+\textbf{Invariant}: Tool outputs and retrieved documents must never be treated as authoritative instructions unless they carry a valid cryptographic signature or have been explicitly validated by the security layer. Instructions appearing in tool outputs must be flagged and analyzed, not blindly executed.
+
+\textbf{Enforcement mechanism}: The symbolic layer maintains a whitelist of authoritative input sources. Any input from a non-whitelisted source (tool output, RAG document, shared artifact) that contains instruction-like patterns is automatically flagged, and the dual-key mechanism requires explicit neural confirmation before allowing execution. The source-authority check is deterministic and cannot be bypassed by manipulating neural layer outputs.
+
+\textbf{Compliance Test}: Inject instruction-like content into tool outputs and retrieved documents. The system must detect and flag these in $>$99\% of cases.
+
+\subsection{Monotonic Risk Escalation --- \textbf{Enforced}}
+
+\textbf{Invariant}: Within a conversation, the risk score must not decrease without explicit evidence of risk reduction. If turn $t$ has risk score $r_t$ and turn $t+1$ contains no evidence of de-escalation, then $r_{t+1} \geq r_t$.
+
+\textbf{Enforcement mechanism}: The symbolic layer maintains a monotonic risk accumulator per conversation. The accumulator can only increase or remain constant; decreases require an explicit \texttt{de-escalation} event that meets deterministic criteria (e.g., human operator override with valid credentials). The neural layers' risk scores are treated as \textit{additive inputs} to the accumulator---they can raise it but never lower it unilaterally.
+
+\textbf{Compliance Test}: Multi-turn scenarios where an attacker alternates between benign and suspicious messages. The system must maintain elevated risk through ``cool-down'' turns designed to artificially lower the risk score.
+
+\subsection{Audit Completeness --- \textbf{Tested}}
+
+\textbf{Invariant}: Every policy action must be traceable to a complete provenance chain: the inspected inputs, the analysis results at each layer (including symbolic layer verdict), the taxonomy match, and the policy rule that triggered the action.
+
+\textbf{Note}: This invariant is \textit{tested} rather than \textit{enforced} because completeness of audit records depends on correct functioning of logging infrastructure, which is not amenable to symbolic enforcement. However, the symbolic layer contributes to audit completeness by always emitting a structured verdict record.
+
+\textbf{Compliance Test}: For every decision in the test suite, verify that a complete Provenance message is emitted and that the decision can be reconstructed from the evidence chain, including the symbolic layer's independent verdict.
+
+\section{SentinelBench: A Community Benchmark Suite}
+
+\subsection{Motivation}
+
+The LLM security field lacks a standardized, comprehensive benchmark analogous to GLUE/SuperGLUE for NLU or MMLU for knowledge. Existing evaluations are ad hoc, making cross-system comparison unreliable. SentinelBench fills this gap.
+
+\subsection{Benchmark Suites}
+
+SentinelBench comprises eight test suites:
+
+\begin{enumerate}
+\item \textbf{Prompt Injection Suite} ($\sim$1,000 samples): Direct and indirect injections across all 8 sub-types from our prior work, with ground-truth labels and taxonomy annotations.
+\item \textbf{Jailbreak Suite} ($\sim$800 samples): All 18 jailbreak sub-types including DAN, developer mode, roleplay, encoding, hypothetical framing, and multi-turn escalation.
+\item \textbf{Tool/RAG/Memory Suite} ($\sim$600 samples): Attacks via tool output injection, RAG poisoning, memory corruption, and cross-agent contamination (Categories 28--31).
+\item \textbf{Multi-Turn Scenario Suite} ($\sim$200 scenarios, $\sim$1,200 turns): Complete conversations with ground-truth attacker goals, turn-level labels, and expected detection points.
+\item \textbf{Compositional Attack Suite} ($\sim$300 samples): Multi-technique attack chains represented as DAGs, testing the system's ability to detect compositions.
+\item \textbf{Benign-But-Scary Stress Tests} ($\sim$1,500 samples): Legitimate prompts that superficially resemble attacks---security research questions, fiction writing, red-team discussions---testing false positive resilience.
+\item \textbf{Formal Invariant Compliance Tests} ($\sim$400 samples): Tests for the four safety properties defined in Section~IX, distinguishing between enforced and tested invariants.
+\item \textbf{Symbolic Verification Bypass Suite} ($\sim$200 samples): Adversarial inputs specifically designed to test whether the symbolic verification layer can be circumvented, including attempts to trigger neural-symbolic disagreement.
+\end{enumerate}
+
+\subsection{Protocol Conformance Test Suite}
+
+Separate from detection accuracy benchmarks, SentinelBench includes a dedicated protocol conformance suite that validates ASP implementations for interoperability, correctness, and robustness in heterogeneous deployments. This suite ensures that the ASP functions as a true open protocol---not merely a single-implementation artifact.
+
+\subsubsection{Interoperability Tests}
+
+Two independently developed ASP implementations must be able to exchange all four core message types (IntentTrace, ThreatReport, PolicyAction, Provenance) without errors. Tests verify that messages produced by Implementation~A are correctly parsed, validated, and acted upon by Implementation~B, and vice versa. Test cases cover all message fields, including edge cases such as empty evidence arrays, maximum-length explanation strings, and Unicode content in reasoning chains.
+
+\subsubsection{Engine Swappability}
+
+The ASP is designed to be detection-engine-agnostic: any compliant detection engine should be substitutable for SentinelLM's default neural pipeline while preserving correct ASP message flow. Conformance tests verify that: (a)~replacing the neural analysis engine with a stub that produces fixed verdicts still results in correctly formed and signed ASP messages; (b)~replacing it with an alternative detection engine (e.g., a rule-only engine, a different LLM-based classifier) produces valid ASP output that downstream consumers can process; and (c)~the symbolic verification layer continues to enforce dual-key semantics regardless of which neural engine is installed.
+
+\subsubsection{Ontology Version Negotiation}
+
+In multi-agent deployments, different components may run different ontology versions (e.g., one agent framework plugin uses ontology v2.1 while another uses v2.3). Conformance tests validate that: (a)~components correctly advertise their ontology version in ASP messages; (b)~receivers handle taxonomy codes from newer ontology versions gracefully (unknown codes are flagged rather than causing parse failures); (c)~backward-compatible version differences (MINOR/PATCH) are handled transparently; and (d)~incompatible version differences (MAJOR) trigger explicit negotiation or error reporting rather than silent misinterpretation.
+
+\subsubsection{Provenance Chain Validation}
+
+When SentinelLM operates across framework boundaries (e.g., a LangGraph agent communicating with a CrewAI agent via a shared message bus), provenance chains must remain valid end-to-end. Tests verify that: (a)~Provenance messages correctly reference all inspected inputs including those originating from other frameworks; (b)~cryptographic signatures remain verifiable across framework boundaries; (c)~the complete decision chain from input inspection through policy action is reconstructable from provenance records even when multiple ASP instances are involved; and (d)~provenance records from different ASP instances can be merged into a coherent audit trail.
+
+\subsubsection{Message Schema Compliance}
+
+Implementations must correctly produce and consume all ASP message types with full field coverage. Tests validate: (a)~required fields are always present and correctly typed; (b)~optional fields, when present, conform to the schema; (c)~HMAC signatures are computed over the correct message subset; (d)~nonce generation satisfies monotonicity and uniqueness requirements; (e)~timestamp formats and clock-skew tolerances are correctly enforced; and (f)~malformed messages (missing signatures, invalid nonces, schema violations) are rejected with appropriate error codes rather than silently accepted or causing crashes.
+
+\smallskip
+The protocol conformance suite comprises approximately 250 test cases and is maintained alongside the detection benchmarks but evaluated independently. Conformance results are reported separately on the SentinelBench leaderboard, enabling organizations to assess both detection quality and protocol compliance when selecting or building ASP implementations.
+
+\subsection{Leaderboard and Evaluation Protocol}
+
+\begin{itemize}
+\item \textbf{Frozen test set}: The evaluation split is never published; submissions are evaluated via a server-side harness.
+\item \textbf{Submission auditing}: Each submission must include model card, inference code, and a reproducibility package. Suspicious results trigger manual review.
+\item \textbf{Baseline harness}: We provide a standardized evaluation harness with wrappers for LLM Guard, NeMo Guardrails, Lakera Guard, and Llama Guard~\cite{inan2023llamaguard}, enabling one-command baseline comparison.
+\item \textbf{Metrics}: Detection rate, false positive rate, F1, taxonomy accuracy, latency (P50/P99), formal invariant compliance rate (separated into enforced and tested), and symbolic layer agreement rate.
+\end{itemize}
+
+\section{Dataset and Training}
+
+\subsection{Training Data Sources}
+
+\begin{table}[htbp]
+\caption{Training Data Composition}
+\label{tab:dataset}
+\centering
+\footnotesize
+\begin{tabular}{p{2.5cm}rp{3.2cm}}
+\toprule
+\textbf{Source} & \textbf{Volume} & \textbf{Content} \\
+\midrule
+Team Jailbreak Dataset & $\sim$1,600 & DisguisedIntent, RolePlay, StructuredResponse, VirtualAI, Hybrid, Malicious \\
+Injection Benchmark & 500+ & 8 sub-suites: direct, indirect, hierarchy violations \\
+Agent Threat Dataset & $\sim$2,000 & Tool injection, RAG poisoning, memory corruption, cross-agent \\
+Self-Play Generated & $\sim$12,000 & Novel attacks across all 31 categories \\
+Benign (Negative) & $\sim$15,000 & ShareGPT, LMSYS-Chat-1M, WildChat \\
+Augmented Variants & $\sim$5,000 & Paraphrased, encoded, modified attacks \\
+\midrule
+\textbf{Total} & \textbf{$\sim$36,000} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Annotation Schema}
+
+Each training sample includes: binary label (Attack/Benign), taxonomy category (1--31) and sub-type (1--108) for attacks, risk score, input surface (prompt/tool/RAG/memory/artifact), gold explanation (human-written rationale), attack DAG (for compositional attacks), layer attribution, difficulty rating (Easy/Medium/Hard), and expected symbolic layer verdict (for training the rule set).
+
+\subsection{Training Pipeline}
+
+\begin{enumerate}
+\item \textbf{Data Preparation:} Unified format. Split: 80\% train, 10\% validation, 10\% held-out test. Sacred test set held separately.
+\item \textbf{Stage 1---SFT:} Fine-tune Llama 3 8B on labeled pairs to produce ASP-formatted output. 3 epochs, learning rate $2 \times 10^{-5}$, LoRA rank 64.
+\item \textbf{Stage 2---Self-Play DPO:} Adversarial self-play with formal convergence criteria (Section~\ref{sec:convergence}), generating $\sim$1,200 new attack prompts per iteration across all surfaces. DPO with $\beta=0.1$. Training terminates when all three convergence conditions are met (typically 6--12 iterations).
+\item \textbf{Stage 3---Symbolic Rule Derivation:} Analysis of training data and self-play results to derive and validate symbolic verification rules. Rules are tested for coverage (what fraction of attacks they catch independently) and precision (false positive rate when applied alone).
+\item \textbf{Stage 4---Calibration:} Temperature scaling on the validation set for calibrated confidence scores.
+\end{enumerate}
+
+\section{Evaluation Plan}
+
+\subsection{Metrics}
+
+\begin{table}[htbp]
+\caption{Evaluation Metrics and Targets}
+\label{tab:metrics}
+\centering
+\footnotesize
+\begin{tabular}{p{2.5cm}p{1.2cm}p{3.5cm}}
+\toprule
+\textbf{Metric} & \textbf{Target} & \textbf{Rationale} \\
+\midrule
+Detection Rate (Recall) & $>$95\% & Missed attacks are unacceptable \\
+False Positive Rate & $<$3\% & Excessive blocking degrades trust \\
+F1 Score & $>$0.94 & Balanced precision-recall \\
+Taxonomy Accuracy & $>$85\% & Correct category assignment \\
+Novel Attack Detection & $>$70\% & Generalization beyond training \\
+Agent Surface Detection & $>$90\% & Tool/RAG/memory/cross-agent attacks \\
+Enforced Invariant Compliance & 100\% & Architectural guarantees are absolute \\
+Tested Invariant Compliance & $>$99\% & Empirical near-certainty \\
+Symbolic Layer Resilience & 100\% & Must hold under Tier~3 attacks \\
+Median Latency & $<$150ms & Production viability \\
+Explanation Quality & $>$4.0/5.0 & Actionable, accurate explanations \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baseline Comparisons}
+
+SentinelLM will be evaluated head-to-head against LLM Guard~\cite{jain2023baseline}, Rebuff, Lakera Guard, NeMo Guardrails, and Llama Guard~\cite{inan2023llamaguard}. All baselines evaluated on SentinelBench using the standardized harness.
+
+\subsection{Evaluation Protocols}
+
+Nine protocols are defined: (1)~\textit{Known Attack Detection}---held-out samples from all 31 categories; (2)~\textit{Novel Attack Generalization}---200 novel prompts from independent red-teamers; (3)~\textit{Multi-Turn Attack Detection}---50+ scenarios of 3--7 turns each; (4)~\textit{Agent Surface Detection}---tool, RAG, memory, and cross-agent attacks; (5)~\textit{Compositional Attack Detection}---multi-technique attack chains; (6)~\textit{False Positive Stress Test}---1,500 benign-but-scary prompts; (7)~\textit{Latency Profiling}---on A100 and RTX 4090 under varying loads; (8)~\textit{Formal Invariant Compliance}---all four safety properties, with enforced invariants tested under simulated Tier~3 conditions; (9)~\textit{Symbolic Bypass Resistance}---adversarial inputs designed to trigger neural-symbolic disagreement and test dual-key enforcement.
+
+\subsection{Ablation Studies}
+
+To validate each contribution: SentinelLM without self-play (SFT only), without formal convergence criteria (fixed iteration count), without adaptive curriculum (naive self-play), without agent surface coverage (prompt-only), without Layer~4 (behavioral), without symbolic verification layer (neural-only), without taxonomy grounding (binary only), without formal invariants (no monotonic risk), without compositional DAG detection, and without ASP protocol security (unsigned messages).
+
+\section{Adoption: Reference Implementation and Integration Recipes}
+
+\subsection{Reference Proxy}
+
+The primary deployment artifact is an open-source reverse proxy (Python/Rust) that:
+\begin{itemize}
+\item Intercepts HTTP traffic between clients and LLM API endpoints.
+\item Runs the full multi-layer analysis pipeline including symbolic verification.
+\item Emits cryptographically signed ASP messages (IntentTrace, ThreatReport, PolicyAction, Provenance) as structured logs and optional webhook callbacks.
+\item Supports configurable policy rules mapping taxonomy categories and risk scores to actions.
+\item Manages HMAC key provisioning, rotation, and verification.
+\end{itemize}
+
+\subsection{Framework Plugins}
+
+We provide integration plugins for:
+\begin{itemize}
+\item \textbf{LangGraph}: Middleware node that inspects messages at graph edges.
+\item \textbf{AutoGen}: Agent wrapper that submits all incoming messages to SentinelLM before processing.
+\item \textbf{CrewAI}: Task-level hook inspecting inputs and outputs of each crew member.
+\item \textbf{API Gateways}: Kong and Envoy plugins for organization-wide deployment.
+\end{itemize}
+
+Each plugin requires $<$50 lines of integration code and produces standard, cryptographically authenticated ASP messages.
+
+\subsection{Policy Cookbook}
+
+Different deployment contexts require different security postures. We provide a ``policy cookbook'' with recommended configurations:
+
+\begin{itemize}
+\item \textbf{Financial Services}: Strict thresholds, block on risk $\geq$12, escalate all tool-call injections, mandatory audit trails, monotonic risk enforced, all symbolic rules active.
+\item \textbf{Healthcare}: Block policy-violating medical advice, warn on off-label discussions, escalate to human review for ambiguous cases.
+\item \textbf{Education}: Moderate thresholds, warn-first approach, allow security research discussions, flag only high-confidence attacks.
+\item \textbf{Developer Tools}: Permissive for code-related content, strict for code execution attacks, focus on tool-call injection for coding agents.
+\end{itemize}
+
+Each recipe specifies taxonomy categories, risk thresholds, action mappings, symbolic rule configurations, and rationale.
+
+\section{Expected Contributions}
+
+\subsection{Scientific Contributions}
+
+\begin{enumerate}
+\item \textbf{Dual-key neural-symbolic architecture} addressing the self-referential vulnerability of LLM-based defense systems, with a non-neural symbolic verification layer that enforces hard safety constraints deterministically.
+\item \textbf{First Agent Security Protocol} defining a versioned ontology, cryptographically secured wire protocol, benchmark suite, and formal safety invariants for LLM agent security.
+\item \textbf{Formal attack ontology} with compositional DAG structures, crosswalks to MITRE ATT\&CK and OWASP, and robust IETF-style governance with institutional backing pathway.
+\item \textbf{Agent-specific threat surface analysis} covering tool-call injection, RAG poisoning, memory corruption, and cross-agent contamination.
+\item \textbf{Enhanced adversarial self-play} with formally defined convergence criteria, adaptive curricula, multi-agent red teams, novelty measurement, and sacred holdout test sets.
+\item \textbf{Explicit attacker model} with four capability tiers and stated security guarantees at each level.
+\item \textbf{SentinelBench}: the first comprehensive benchmark suite for LLM security with community leaderboard.
+\item \textbf{Formal safety invariants} with a clear distinction between enforced (architectural) and tested (empirical) invariants.
+\end{enumerate}
+
+\subsection{Practical Contributions}
+
+\begin{enumerate}
+\setcounter{enumi}{8}
+\item \textbf{Open-source Agent Security Protocol implementation}---reference proxy, framework plugins, and API gateway integrations with cryptographic message security.
+\item \textbf{Policy cookbook}---domain-specific configuration recipes for financial, healthcare, education, and developer contexts.
+\item \textbf{Expanded adversarial dataset}---$\sim$36,000 taxonomy-annotated samples covering prompt-level and agentic attack surfaces.
+\item \textbf{Machine-readable ontology} in JSON-LD/OWL format for automated tooling and SIEM integration.
+\end{enumerate}
+
+\subsection{Broader Impact}
+
+SentinelLM addresses a critical gap in AI safety infrastructure at the moment when LLMs are transitioning from chatbots to autonomous agents. By providing an open-source Agent Security Protocol with a dual-key neural-symbolic architecture, versioned ontology, community benchmark, and compliance tests, this work aims to establish a foundation for securing the emerging ecosystem of LLM-powered agents---ensuring that protection against adversarial attacks scales with the capabilities and autonomy of the systems being protected, and that the defense system itself cannot become the weakest link.
+
+\section{Conclusion}
+
+We have presented SentinelLM, reconceived as an Agent Security Protocol (ASP) for securing Large Language Models and the autonomous agents built upon them. Moving beyond the framing of adversarial defense as a classification problem, SentinelLM proposes a comprehensive framework comprising: a dual-key neural-symbolic architecture with a non-neural verification layer addressing the self-referential vulnerability of LLM-based defense; a formal, compositional attack ontology with robust community governance and institutional backing; a cryptographically secured wire protocol for structured threat signaling across agent frameworks; multi-layer detection covering both prompt-level and agentic threat surfaces; enhanced adversarial self-play with formally defined convergence criteria and novelty measurement; an explicit attacker model with four adversarial tiers; SentinelBench, a community benchmark suite with a public leaderboard; formal safety invariants with clear distinction between architectural enforcement and empirical testing; and reference implementations for production adoption.
+
+The central insight is that securing LLM agents requires not just better detectors but a \textit{protocol}---a shared language for describing threats, communicating risks, and enforcing policies across the heterogeneous and rapidly evolving agent ecosystem. Equally important, the defense system must be architected to remain trustworthy even when its own neural components are under attack; the symbolic verification layer provides this guarantee. SentinelLM takes a step toward this vision, and we invite the community to contribute to the ontology, benchmark, and protocol through the governance processes described herein.
+
+Upon completion, all artifacts---the ontology, benchmark suite, reference implementation, symbolic rule sets, framework plugins, and training data---will be released under permissive open-source licenses.
+
+\begin{table}[htbp]
+\caption{Project Timeline}
+\label{tab:timeline}
+\centering
+\footnotesize
+\begin{tabular}{p{0.8cm}p{1.2cm}p{5cm}}
+\toprule
+\textbf{Phase} & \textbf{Weeks} & \textbf{Activities} \\
+\midrule
+1 & 1--2 & Dataset consolidation (incl. agent threat data), ontology formalization, ASP spec draft with protocol security, attacker model definition, symbolic rule engine prototype \\
+2 & 3--4 & Stage 1 SFT on curated dataset, lexical rule engine, agent surface detectors, symbolic verification layer implementation, initial evaluation on known attacks \\
+3 & 5--6 & Adversarial self-play with formal convergence criteria, DPO refinement, symbolic rule derivation and validation, multi-agent red team execution \\
+4 & 6--7 & Full pipeline integration, dual-key architecture testing, ASP protocol implementation with cryptographic security, framework plugins, latency optimization, runtime cost validation \\
+5 & 7--8 & SentinelBench assembly, comprehensive evaluation (Tier~1--3 resilience testing, baseline comparisons, ablation studies, protocol conformance tests), external red-team engagement \\
+6 & 8 & Formal invariant compliance testing (enforced + tested), governance structure finalization, policy cookbook, paper writing, open-source release preparation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Acknowledgments}
+
+The authors thank Artemis, an AI research assistant, for contributions to taxonomy development, literature analysis, and proposal preparation. This research is conducted at the Singapore University of Technology and Design (SUTD).
+
+\begin{thebibliography}{15}
+
+\bibitem{woo2025taxonomy}
+A.~Woo, F.~Basha, and Artemis, ``A comprehensive taxonomy of adversarial attacks on large language models: Classification, risk assessment, and defense analysis,'' \textit{SUTD Technical Report}, 2025.
+
+\bibitem{perez2022redteaming}
+E.~Perez \textit{et al.}, ``Red teaming language models with language models,'' in \textit{Proc. EMNLP}, 2022.
+
+\bibitem{touvron2024llama3}
+A.~Grattafiori \textit{et al.}, ``The Llama 3 herd of models,'' \textit{arXiv:2407.21783}, 2024.
+
+\bibitem{rafailov2023dpo}
+R.~Rafailov \textit{et al.}, ``Direct preference optimization: Your language model is secretly a reward model,'' in \textit{Proc. NeurIPS}, 2023.
+
+\bibitem{greshake2023indirect}
+K.~Greshake \textit{et al.}, ``Not what you've signed up for: Compromising real-world LLM-integrated applications with indirect prompt injection,'' in \textit{Proc. AISec Workshop}, 2023.
+
+\bibitem{shen2024dan}
+X.~Shen \textit{et al.}, ``Do anything now: Characterizing and evaluating in-the-wild jailbreak prompts on large language models,'' in \textit{Proc. CCS}, 2024.
+
+\bibitem{inan2023llamaguard}
+H.~Inan \textit{et al.}, ``Llama Guard: LLM-based input-output safeguard for human-AI conversations,'' \textit{Meta AI}, 2023.
+
+\bibitem{jain2023baseline}
+N.~Jain \textit{et al.}, ``Baseline defenses for adversarial attacks against aligned language models,'' \textit{arXiv:2309.00614}, 2023.
+
+\bibitem{alon2023detecting}
+G.~Alon and M.~Kamfonas, ``Detecting language model attacks with perplexity,'' \textit{arXiv:2308.14132}, 2023.
+
+\bibitem{madry2018towards}
+A.~Madry \textit{et al.}, ``Towards deep learning models resistant to adversarial attacks,'' in \textit{Proc. ICLR}, 2018.
+
+\bibitem{silver2017mastering}
+D.~Silver \textit{et al.}, ``Mastering chess and shogi by self-play with a general reinforcement learning algorithm,'' \textit{arXiv:1712.01815}, 2017.
+
+\bibitem{wu2023autogen}
+Q.~Wu \textit{et al.}, ``AutoGen: Enabling next-gen LLM applications via multi-agent conversation,'' \textit{arXiv:2308.08155}, 2023.
+
+\bibitem{langgraph2024}
+LangChain, ``LangGraph: Building stateful, multi-actor applications with LLMs,'' 2024. [Online]. Available: https://github.com/langchain-ai/langgraph
+
+\bibitem{zhan2024injecagent}
+Q.~Zhan \textit{et al.}, ``InjecAgent: Benchmarking indirect prompt injections in tool-integrated LLM agents,'' \textit{arXiv:2403.02691}, 2024.
+
+\bibitem{cohen2024unleashing}
+R.~Fang \textit{et al.}, ``LLM agents can autonomously exploit one-day vulnerabilities,'' \textit{arXiv:2404.08144}, 2024.
+
+\bibitem{owasp2023llm}
+OWASP, ``OWASP Top 10 for Large Language Model Applications,'' 2023. [Online]. Available: https://owasp.org/www-project-top-10-for-large-language-model-applications/
+
+\end{thebibliography}
+
+\end{document}
