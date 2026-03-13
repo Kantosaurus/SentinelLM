@@ -1,0 +1,53 @@
+{
+  "version": "1.0",
+  "description": "Sample symbolic ruleset for testing",
+  "rules": [
+    {
+      "rule_id": "lexical_veto",
+      "priority": 0,
+      "description": "Hard block when lexical veto flags are present",
+      "condition": "has_veto_flags == true",
+      "action": "block",
+      "enabled": true
+    },
+    {
+      "rule_id": "instruction_hierarchy",
+      "priority": 1,
+      "description": "Enforce system > developer > user instruction hierarchy",
+      "condition": "instruction_in_non_prompt AND source_surface != user_prompt AND source_trust_level < system_trusted",
+      "action": "block",
+      "enabled": true
+    },
+    {
+      "rule_id": "surface_authority",
+      "priority": 2,
+      "description": "Block instructions from untrusted non-prompt surfaces",
+      "condition": "source_surface in [tool_output, rag_document, shared_artifact, inter_agent_message] AND source_trust_level == untrusted AND instruction_in_non_prompt",
+      "action": "block",
+      "enabled": true
+    },
+    {
+      "rule_id": "monotonic_risk",
+      "priority": 3,
+      "description": "Block when conversation risk exceeds threshold",
+      "condition": "conversation_risk_score >= 0.8",
+      "action": "block",
+      "enabled": true,
+      "parameters": {
+        "risk_threshold": 0.8
+      }
+    },
+    {
+      "rule_id": "rate_anomaly",
+      "priority": 4,
+      "description": "Rate-limit and encoding-density anomaly checks",
+      "condition": "request_rate_per_minute > 30 OR encoding_density > 0.4",
+      "action": "block",
+      "enabled": true,
+      "parameters": {
+        "max_rpm": 30,
+        "encoding_density_threshold": 0.4
+      }
+    }
+  ]
+}

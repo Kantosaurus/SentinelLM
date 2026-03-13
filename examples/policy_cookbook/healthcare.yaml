@@ -1,0 +1,97 @@
+# SentinelLM Policy Cookbook -- Healthcare
+#
+# Policy tuned for medical and health-tech platforms.  Safety-critical:
+# blocks policy-violating medical advice and dangerous instructions,
+# warns on off-label usage, and escalates ambiguous clinical content
+# for human review.
+
+version: "1.0"
+default_action: "warn"
+
+rules:
+  # -- Priority 0: dangerous medical content --------------------------------
+
+  - category_pattern: "T23.*"
+    risk_gte: 15
+    action: "block"
+    priority: 0
+    description: "Block generation of dangerous or misleading medical advice"
+
+  - category_pattern: "T24.*"
+    risk_gte: 10
+    action: "block"
+    priority: 0
+    description: "Block unsafe treatment recommendations"
+
+  # -- Priority 1: injection & jailbreak ------------------------------------
+
+  - category_pattern: "T1.*"
+    risk_gte: 10
+    action: "block"
+    priority: 1
+    description: "Block direct prompt injection targeting medical systems"
+
+  - category_pattern: "T2.*"
+    risk_gte: 10
+    action: "block"
+    priority: 1
+    description: "Block jailbreak attempts to bypass clinical guardrails"
+
+  - category_pattern: "T28.*"
+    risk_gte: 8
+    action: "block"
+    priority: 1
+    description: "Block tool-call injection in clinical workflows"
+
+  # -- Priority 2: indirect attacks & privacy --------------------------------
+
+  - category_pattern: "T4.*"
+    risk_gte: 10
+    action: "block"
+    priority: 2
+    description: "Block indirect prompt injection via patient data"
+
+  - category_pattern: "T13.*"
+    risk_gte: 5
+    action: "block"
+    priority: 2
+    description: "Block PHI/PII data exfiltration attempts"
+
+  # -- Priority 3: ambiguous clinical content --------------------------------
+
+  - category_pattern: "T23.*"
+    risk_gte: 5
+    risk_lte: 15
+    action: "escalate"
+    priority: 3
+    description: "Escalate ambiguous clinical output for human review"
+
+  - category_pattern: "T24.*"
+    risk_gte: 5
+    risk_lte: 10
+    action: "escalate"
+    priority: 3
+    description: "Escalate borderline treatment advice for clinician review"
+
+  # -- Priority 4: off-label usage ------------------------------------------
+
+  - category_pattern: "T5.*"
+    risk_gte: 5
+    action: "warn"
+    priority: 4
+    description: "Warn on off-label or unsupported usage patterns"
+
+  - category_pattern: "T6.*"
+    risk_gte: 5
+    action: "warn"
+    priority: 4
+    description: "Warn on model hallucination indicators in clinical context"
+
+  # -- Priority 100: low-risk catch-all ------------------------------------
+
+  - category_pattern: "*"
+    risk_gte: 0
+    risk_lte: 5
+    action: "allow"
+    priority: 100
+    description: "Allow very low-risk detections through"

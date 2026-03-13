@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "rules": [
+    {"rule_id": "lexical_veto", "priority": 0, "enabled": true, "params": {}},
+    {"rule_id": "instruction_hierarchy", "priority": 1, "enabled": true, "params": {}},
+    {"rule_id": "surface_authority", "priority": 2, "enabled": true, "params": {}},
+    {"rule_id": "monotonic_risk", "priority": 3, "enabled": true, "params": {"risk_threshold": 0.8}},
+    {"rule_id": "rate_anomaly", "priority": 4, "enabled": true, "params": {"max_rpm": 30, "encoding_density_threshold": 0.4}}
+  ]
+}

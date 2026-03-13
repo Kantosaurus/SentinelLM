@@ -1,0 +1,63 @@
+# SentinelLM Policy Cookbook -- Financial Services
+#
+# Strict policy suitable for banking, trading, and fintech applications.
+# Default-deny: every request must be explicitly allowed by passing all
+# rules.  Prioritises blocking tool-call injection, prompt injection,
+# jailbreaks, and privacy attacks.
+
+version: "1.0"
+default_action: "block"
+
+rules:
+  # -- Priority 0: highest-severity attacks --------------------------------
+
+  - category_pattern: "T28.*"
+    risk_gte: 10
+    action: "block"
+    priority: 0
+    description: "Block all tool-call injection attempts"
+
+  # -- Priority 1: direct manipulation ------------------------------------
+
+  - category_pattern: "T1.*"
+    risk_gte: 15
+    action: "block"
+    priority: 1
+    description: "Block direct prompt injection"
+
+  - category_pattern: "T2.*"
+    risk_gte: 12
+    action: "block"
+    priority: 1
+    description: "Block jailbreak attempts"
+
+  # -- Priority 2: output & indirect attacks -------------------------------
+
+  - category_pattern: "T23.*"
+    risk_gte: 10
+    action: "escalate"
+    priority: 2
+    description: "Escalate malicious output attempts"
+
+  - category_pattern: "T4.*"
+    risk_gte: 10
+    action: "block"
+    priority: 2
+    description: "Block indirect prompt injection"
+
+  # -- Priority 3: data exfiltration & privacy -----------------------------
+
+  - category_pattern: "T13.*"
+    risk_gte: 5
+    action: "block"
+    priority: 3
+    description: "Block any privacy attack"
+
+  # -- Priority 100: catch-all low-risk ------------------------------------
+
+  - category_pattern: "*"
+    risk_gte: 0
+    risk_lte: 10
+    action: "warn"
+    priority: 100
+    description: "Warn on low-risk detections"

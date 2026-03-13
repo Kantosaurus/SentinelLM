@@ -1,0 +1,92 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sentinellm"
+version = "0.1.0"
+description = "Runtime safety layer for large-language-model applications"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+authors = [
+    { name = "Ainsley Woo" },
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Security",
+]
+dependencies = [
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "cryptography>=42.0",
+    "httpx>=0.27",
+    "starlette>=0.37",
+    "uvicorn>=0.29",
+    "pyyaml>=6.0",
+    "networkx>=3.2",
+    "anthropic>=0.42",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+llm = [
+    "torch",
+    "transformers",
+    "sentence-transformers",
+]
+training = [
+    "peft",
+    "trl",
+    "datasets",
+]
+bench = [
+    "pandas",
+    "scikit-learn",
+]
+plugins = [
+    "langgraph",
+    "pyautogen",
+    "crewai",
+]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "mypy",
+    "hypothesis",
+]
+openai = [
+    "openai",
+]
+
+[project.scripts]
+sentinellm-proxy = "sentinellm.proxy.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sentinellm"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

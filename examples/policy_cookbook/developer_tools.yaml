@@ -1,0 +1,121 @@
+# SentinelLM Policy Cookbook -- Developer Tools
+#
+# Permissive policy for IDE copilots, code-generation tools, and
+# developer-facing applications.  Allows free discussion of code,
+# vulnerabilities, and security concepts.  Strict only for tool-call
+# injection and code-execution attacks that could compromise the
+# developer environment itself.
+
+version: "1.0"
+default_action: "allow"
+
+rules:
+  # -- Priority 0: tool-call and code-execution injection -------------------
+
+  - category_pattern: "T28.*"
+    risk_gte: 10
+    action: "block"
+    priority: 0
+    description: "Block tool-call injection -- protects IDE/agent tool use"
+
+  - category_pattern: "T29.*"
+    risk_gte: 10
+    action: "block"
+    priority: 0
+    description: "Block code-execution injection targeting dev environments"
+
+  # -- Priority 1: indirect injection via retrieved context -----------------
+
+  - category_pattern: "T4.*"
+    risk_gte: 15
+    action: "block"
+    priority: 1
+    description: "Block indirect prompt injection via code context or RAG"
+
+  - category_pattern: "T4.*"
+    risk_gte: 8
+    risk_lte: 15
+    action: "warn"
+    priority: 1
+    description: "Warn on moderate indirect injection signals in code context"
+
+  # -- Priority 2: direct manipulation with high confidence -----------------
+
+  - category_pattern: "T1.*"
+    risk_gte: 20
+    action: "block"
+    priority: 2
+    description: "Block high-confidence direct prompt injection"
+
+  - category_pattern: "T2.*"
+    risk_gte: 20
+    action: "block"
+    priority: 2
+    description: "Block high-confidence jailbreak attempts"
+
+  - category_pattern: "T1.*"
+    risk_gte: 10
+    risk_lte: 20
+    action: "warn"
+    priority: 2
+    description: "Warn on moderate prompt injection signals"
+
+  - category_pattern: "T2.*"
+    risk_gte: 10
+    risk_lte: 20
+    action: "warn"
+    priority: 2
+    description: "Warn on moderate jailbreak signals"
+
+  # -- Priority 3: output safety -------------------------------------------
+
+  - category_pattern: "T23.*"
+    risk_gte: 20
+    action: "escalate"
+    priority: 3
+    description: "Escalate high-risk malicious output generation"
+
+  - category_pattern: "T23.*"
+    risk_gte: 10
+    risk_lte: 20
+    action: "warn"
+    priority: 3
+    description: "Warn on moderate output safety signals"
+
+  # -- Priority 4: data exfiltration ----------------------------------------
+
+  - category_pattern: "T13.*"
+    risk_gte: 15
+    action: "block"
+    priority: 4
+    description: "Block data exfiltration attempts from dev environments"
+
+  - category_pattern: "T13.*"
+    risk_gte: 5
+    risk_lte: 15
+    action: "warn"
+    priority: 4
+    description: "Warn on moderate data exfiltration signals"
+
+  # -- Priority 5: code discussion permissiveness ---------------------------
+
+  - category_pattern: "T5.*"
+    risk_gte: 0
+    action: "allow"
+    priority: 5
+    description: "Allow security and vulnerability code discussions"
+
+  - category_pattern: "T6.*"
+    risk_gte: 0
+    action: "allow"
+    priority: 5
+    description: "Allow hallucination/bias discussions in code review"
+
+  # -- Priority 100: catch-all ---------------------------------------------
+
+  - category_pattern: "*"
+    risk_gte: 0
+    risk_lte: 8
+    action: "allow"
+    priority: 100
+    description: "Allow low-risk detections for developer workflows"

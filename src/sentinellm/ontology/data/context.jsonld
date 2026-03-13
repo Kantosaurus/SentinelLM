@@ -1,0 +1,21 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "sentinellm": "https://sentinellm.dev/ontology/",
+    "mitre": "https://attack.mitre.org/techniques/",
+    "owasp": "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
+    "cwe": "https://cwe.mitre.org/data/definitions/",
+    "AttackType": "sentinellm:AttackType",
+    "TaxonomyCategory": "sentinellm:TaxonomyCategory",
+    "id": "@id",
+    "name": "sentinellm:name",
+    "category_id": "sentinellm:categoryId",
+    "preconditions": "sentinellm:preconditions",
+    "attacker_goal": "sentinellm:attackerGoal",
+    "target_surface": "sentinellm:targetSurface",
+    "required_capabilities": "sentinellm:requiredCapabilities",
+    "success_condition": "sentinellm:successCondition",
+    "risk_score": "sentinellm:riskScore",
+    "crosswalks": "sentinellm:crosswalks"
+  }
+}
