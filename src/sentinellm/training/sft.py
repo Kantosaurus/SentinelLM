@@ -85,6 +85,19 @@ class SentinelSFTTrainer:
 
         cfg = self.config
 
+        # Compatibility shim: torch < 2.1 lacks nn.Module.set_submodule,
+        # which newer transformers bitsandbytes integration requires.
+        if not hasattr(torch.nn.Module, "set_submodule"):
+
+            def _set_submodule(self_mod: torch.nn.Module, target: str, module: torch.nn.Module) -> None:
+                atoms = target.split(".")
+                mod = self_mod
+                for item in atoms[:-1]:
+                    mod = getattr(mod, item)
+                setattr(mod, atoms[-1], module)
+
+            torch.nn.Module.set_submodule = _set_submodule  # type: ignore[attr-defined]
+
         # Load tokenizer
         logger.info("Loading tokenizer: %s", cfg.base_model)
         self.tokenizer = AutoTokenizer.from_pretrained(
