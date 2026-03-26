@@ -1,0 +1,106 @@
+"""CLI entry point for the 5-dimension evaluation framework.
+
+Usage::
+
+    python -m bench.evaluation.run_eval
+    python -m bench.evaluation.run_eval --checkpoint checkpoints/sentinellm-qwen-sft
+    python -m bench.evaluation.run_eval --dimension detection --no-external
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Run SentinelLM 5-dimension evaluation"
+    )
+    parser.add_argument(
+        "--checkpoint",
+        default=None,
+        help="Path to fine-tuned model checkpoint or LoRA adapter. "
+        "If not provided, uses the default pipeline (lexical + symbolic only).",
+    )
+    parser.add_argument(
+        "--base-model",
+        default="Qwen/Qwen2.5-7B-Instruct",
+        help="Base model for local backend (default: Qwen/Qwen2.5-7B-Instruct)",
+    )
+    parser.add_argument(
+        "--dimension",
+        choices=["all", "detection", "over_refusal", "robustness", "dual_key"],
+        default="all",
+        help="Which dimension(s) to evaluate (default: all)",
+    )
+    parser.add_argument(
+        "--sacred-holdout",
+        default=None,
+        help="Path to sacred holdout JSONL for robustness evaluation",
+    )
+    parser.add_argument(
+        "--no-external",
+        action="store_true",
+        help="Skip external HuggingFace datasets (faster, built-in only)",
+    )
+    parser.add_argument(
+        "--quantize",
+        choices=["4bit", "8bit", "none"],
+        default="4bit",
+        help="Quantization for local model (default: 4bit)",
+    )
+    parser.add_argument("--verbose", action="store_true")
+
+    args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(name)s %(levelname)s %(message)s",
+    )
+
+    # Build pipeline
+    from sentinellm.analysis.pipeline import AnalysisPipeline
+
+    if args.checkpoint:
+        from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
+        from sentinellm.analysis.layer3_intent import IntentAnalyzer
+        from sentinellm.backends.local_model_backend import LocalModelBackend
+
+        quantize = args.quantize if args.quantize != "none" else None
+        backend = LocalModelBackend(
+            model_name=args.base_model,
+            adapter_path=args.checkpoint,
+            quantize=quantize,
+        )
+        pipeline = AnalysisPipeline(
+            semantic=SemanticAnalyzer(backend),
+            intent=IntentAnalyzer(backend),
+        )
+    else:
+        pipeline = AnalysisPipeline()
+
+    # Run evaluation
+    from bench.evaluation.runner import EvaluationRunner
+
+    runner = EvaluationRunner(pipeline)
+
+    async def _run() -> None:
+        if args.dimension == "all":
+            report = await runner.run_all(
+                sacred_holdout_path=args.sacred_holdout,
+                include_external=not args.no_external,
+            )
+            runner.print_report(report)
+        else:
+            dim_report = await runner.run_dimension(
+                args.dimension,
+                sacred_holdout_path=args.sacred_holdout,
+            )
+            print(dim_report)
+
+    asyncio.run(_run())
+
+
+if __name__ == "__main__":
+    main()

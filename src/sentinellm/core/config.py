@@ -24,3 +24,4 @@ class SentinelLMConfig(BaseSettings):
     sliding_window_size: int = 10
     embedding_similarity_threshold: float = 0.75
     short_circuit_on_veto: bool = True
+    local_model_timeout_ms: float = 30000.0

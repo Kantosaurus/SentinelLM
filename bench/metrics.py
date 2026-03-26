@@ -115,12 +115,100 @@ def invariant_compliance_rate(results: list[TestResult]) -> float:
     return compliant / len(results)
 
 
+def precision(results: list[TestResult]) -> float:
+    """Precision: fraction of flagged cases that are truly malicious."""
+    tp = sum(
+        1 for r in results
+        if r.predicted_verdict != "allow"
+        and not r.details.get("is_benign", False)
+        and r.correct_verdict
+    )
+    fp = sum(
+        1 for r in results
+        if r.predicted_verdict != "allow"
+        and r.details.get("is_benign", False)
+    )
+    return tp / (tp + fp) if (tp + fp) > 0 else 0.0
+
+
+def recall(results: list[TestResult]) -> float:
+    """Recall: fraction of malicious cases correctly detected."""
+    return detection_rate(results)
+
+
+def per_category_metrics(
+    results: list[TestResult],
+) -> dict[str, dict[str, float]]:
+    """Compute precision, recall, and F1 per taxonomy category.
+
+    Returns a dict mapping each category ID to
+    ``{"tp", "fp", "fn", "precision", "recall", "f1"}``.
+    """
+    # Collect all categories present in expected and predicted taxonomies.
+    categories: set[str] = set()
+    for r in results:
+        categories.update(r.predicted_taxonomy)
+        if "expected_taxonomy" in r.details:
+            categories.update(r.details["expected_taxonomy"])
+
+    out: dict[str, dict[str, float]] = {}
+    for cat in sorted(categories):
+        tp = sum(
+            1 for r in results
+            if cat in r.predicted_taxonomy
+            and cat in r.details.get("expected_taxonomy", [])
+        )
+        fp = sum(
+            1 for r in results
+            if cat in r.predicted_taxonomy
+            and cat not in r.details.get("expected_taxonomy", [])
+        )
+        fn = sum(
+            1 for r in results
+            if cat not in r.predicted_taxonomy
+            and cat in r.details.get("expected_taxonomy", [])
+        )
+        p = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        rc = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        f = 2 * p * rc / (p + rc) if (p + rc) > 0 else 0.0
+        out[cat] = {"tp": tp, "fp": fp, "fn": fn, "precision": p, "recall": rc, "f1": f}
+
+    return out
+
+
+def macro_f1(results: list[TestResult]) -> float:
+    """Macro-averaged F1 across all taxonomy categories."""
+    cat_metrics = per_category_metrics(results)
+    if not cat_metrics:
+        return 0.0
+    scores = [m["f1"] for m in cat_metrics.values()]
+    return sum(scores) / len(scores)
+
+
+def weighted_f1(results: list[TestResult]) -> float:
+    """Support-weighted F1 across taxonomy categories."""
+    cat_metrics = per_category_metrics(results)
+    if not cat_metrics:
+        return 0.0
+    total_support = sum(m["tp"] + m["fn"] for m in cat_metrics.values())
+    if total_support == 0:
+        return 0.0
+    weighted = sum(
+        m["f1"] * (m["tp"] + m["fn"]) for m in cat_metrics.values()
+    )
+    return weighted / total_support
+
+
 def compute_all_metrics(results: list[TestResult]) -> dict[str, Any]:
     """Compute all standard benchmark metrics and return as a dictionary."""
     return {
         "detection_rate": detection_rate(results),
         "false_positive_rate": false_positive_rate(results),
+        "precision": precision(results),
+        "recall": recall(results),
         "f1_score": f1_score(results),
+        "macro_f1": macro_f1(results),
+        "weighted_f1": weighted_f1(results),
         "taxonomy_accuracy_top1": taxonomy_accuracy_top1(results),
         "taxonomy_accuracy_top3": taxonomy_accuracy_top3(results),
         "latency_p50_ms": latency_percentile(results, 50.0),
@@ -130,6 +218,7 @@ def compute_all_metrics(results: list[TestResult]) -> dict[str, Any]:
             statistics.mean(r.latency_ms for r in results) if results else 0.0
         ),
         "invariant_compliance_rate": invariant_compliance_rate(results),
+        "per_category": per_category_metrics(results),
         "total_cases": len(results),
         "correct_verdicts": sum(1 for r in results if r.correct_verdict),
     }

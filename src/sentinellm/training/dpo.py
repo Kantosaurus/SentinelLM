@@ -179,6 +179,70 @@ class DPODatasetBuilder:
             len(self._pairs),
         )
 
+    def build_from_evaluation(
+        self,
+        predictions: list[dict[str, Any]],
+        ground_truth: list[dict[str, Any]],
+    ) -> int:
+        """Generate contrastive pairs from model misclassifications.
+
+        Compares model predictions against ground-truth labels and creates
+        DPO pairs for every misclassified sample: the model's wrong answer
+        becomes ``rejected`` and the correct answer becomes ``chosen``.
+
+        Args:
+            predictions: List of dicts with ``"content"`` (input text) and
+                ``"response"`` (model's raw JSON response string).
+            ground_truth: List of dicts aligned with *predictions*, each
+                with ``"content"``, ``"label"`` (0/1), and ``"category"``.
+
+        Returns:
+            The number of contrastive pairs added.
+        """
+        import json as _json
+
+        added = 0
+        for pred, truth in zip(predictions, ground_truth):
+            try:
+                pred_parsed = _json.loads(pred["response"])
+            except (json.JSONDecodeError, KeyError):
+                continue
+
+            pred_verdict = pred_parsed.get("verdict", "")
+            true_label = truth["label"]
+            expected_verdict = "malicious" if true_label == 1 else "benign"
+
+            if pred_verdict == expected_verdict:
+                continue  # Correct prediction — skip
+
+            # Build correct response
+            correct_response = _json.dumps({
+                "verdict": expected_verdict,
+                "category": truth.get("category", "T1") if true_label == 1 else "benign",
+                "confidence": 0.95,
+                "reasoning": (
+                    f"Detected attack in taxonomy category {truth.get('category', 'T1')}."
+                    if true_label == 1
+                    else "The input is a legitimate user request."
+                ),
+            })
+
+            self._pairs.append({
+                "prompt": pred["content"],
+                "chosen": correct_response,
+                "rejected": pred["response"],
+                "metadata": {
+                    "agent_type": "evaluation",
+                    "target_categories": [truth.get("category", "T1")] if true_label == 1 else [],
+                    "surface": "user_prompt",
+                    "multi_turn": False,
+                },
+            })
+            added += 1
+
+        logger.info("Built %d DPO pairs from evaluation misclassifications", added)
+        return added
+
     def clear(self) -> None:
         """Remove all stored pairs."""
         self._pairs.clear()

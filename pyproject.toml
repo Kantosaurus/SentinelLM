@@ -41,11 +41,13 @@ llm = [
     "torch",
     "transformers",
     "sentence-transformers",
+    "bitsandbytes",
 ]
 training = [
     "peft",
     "trl",
     "datasets",
+    "accelerate",
 ]
 bench = [
     "pandas",
