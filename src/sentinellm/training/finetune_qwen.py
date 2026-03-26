@@ -97,7 +97,18 @@ def main(argv: list[str] | None = None) -> None:
     # ----------------------------------------------------------------
     # 2. Prepare trainer
     # ----------------------------------------------------------------
+    import torch
+    has_cuda = torch.cuda.is_available()
+
     quantize = args.quantize if args.quantize != "none" else None
+
+    # Auto-adjust for CPU-only environments
+    if not has_cuda:
+        logger.info("No CUDA GPU detected — adjusting settings for CPU training")
+        quantize = None  # quantization requires CUDA
+        use_bf16 = False
+    else:
+        use_bf16 = True
 
     config = SFTConfig(
         base_model=args.base_model,
@@ -110,6 +121,8 @@ def main(argv: list[str] | None = None) -> None:
         gradient_accumulation_steps=args.grad_accum,
         quantize=quantize,
         max_seq_length=args.max_seq_length,
+        bf16=use_bf16,
+        gradient_checkpointing=has_cuda,
     )
 
     trainer = SentinelSFTTrainer(config)

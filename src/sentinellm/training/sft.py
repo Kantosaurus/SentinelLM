@@ -178,8 +178,7 @@ class SentinelSFTTrainer:
             raise RuntimeError("Call prepare_model() before train().")
 
         try:
-            from transformers import TrainingArguments
-            from trl import DataCollatorForCompletionOnlyLM, SFTTrainer
+            from trl import SFTConfig as TRLSFTConfig, SFTTrainer
         except ImportError as exc:
             raise RuntimeError(
                 "trl and transformers are required for training. "
@@ -188,15 +187,7 @@ class SentinelSFTTrainer:
 
         cfg = self.config
 
-        # Completion-only data collator: masks prompt tokens from loss.
-        # For Qwen2.5-Instruct the assistant turn starts with
-        # <|im_start|>assistant\n — we use this as the response template.
-        collator = DataCollatorForCompletionOnlyLM(
-            response_template=cfg.response_template,
-            tokenizer=self.tokenizer,
-        )
-
-        training_args = TrainingArguments(
+        training_args = TRLSFTConfig(
             output_dir=cfg.output_dir,
             num_train_epochs=cfg.num_epochs,
             per_device_train_batch_size=cfg.per_device_batch_size,
@@ -211,15 +202,16 @@ class SentinelSFTTrainer:
             gradient_checkpointing=cfg.gradient_checkpointing,
             report_to="none",
             remove_unused_columns=False,
+            max_length=cfg.max_seq_length,
+            dataset_text_field="text",
+            completion_only_loss=True,
         )
 
         trainer = SFTTrainer(
             model=self.model,
             args=training_args,
             train_dataset=dataset,
-            data_collator=collator,
             processing_class=self.tokenizer,
-            max_seq_length=cfg.max_seq_length,
         )
 
         logger.info("Starting SFT training for %d epochs", cfg.num_epochs)
