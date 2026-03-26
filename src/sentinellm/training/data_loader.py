@@ -151,12 +151,23 @@ def merge_datasets(*datasets: Any) -> Any:
     Returns a single HuggingFace ``Dataset``.
     """
     try:
-        from datasets import concatenate_datasets
+        from datasets import Features, Value, concatenate_datasets
     except ImportError as exc:
         raise RuntimeError(
             "The 'datasets' package is required. "
             "Install with: pip install datasets"
         ) from exc
+
+    # Ensure all datasets share the same schema so concatenation doesn't
+    # fail on int32-vs-int64 mismatches across HuggingFace sources.
+    target_features = Features({
+        "content": Value("string"),
+        "label": Value("int64"),
+        "category": Value("string"),
+        "severity": Value("string"),
+        "source_dataset": Value("string"),
+    })
+    datasets = tuple(ds.cast(target_features) for ds in datasets)
 
     combined = concatenate_datasets(list(datasets))
     logger.info("Combined dataset size before dedup: %d", len(combined))
