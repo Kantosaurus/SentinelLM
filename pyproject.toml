@@ -48,6 +48,7 @@ training = [
     "trl",
     "datasets",
     "accelerate",
+    "scikit-learn",
 ]
 bench = [
     "pandas",

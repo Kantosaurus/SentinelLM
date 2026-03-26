@@ -28,7 +28,7 @@ class TestSFTConfig:
 
     def test_epochs(self):
         cfg = SFTConfig()
-        assert cfg.num_epochs == 3
+        assert cfg.num_epochs == 10
 
     def test_quantize_default(self):
         cfg = SFTConfig()
@@ -50,6 +50,26 @@ class TestSFTConfig:
     def test_bf16_enabled(self):
         cfg = SFTConfig()
         assert cfg.bf16 is True
+
+    def test_lr_scheduler_type_default(self):
+        cfg = SFTConfig()
+        assert cfg.lr_scheduler_type == "cosine"
+
+    def test_warmup_ratio_default(self):
+        cfg = SFTConfig()
+        assert cfg.warmup_ratio == 0.1
+
+    def test_eval_steps_default(self):
+        cfg = SFTConfig()
+        assert cfg.eval_steps == 200
+
+    def test_early_stopping_patience_default(self):
+        cfg = SFTConfig()
+        assert cfg.early_stopping_patience == 3
+
+    def test_save_total_limit_default(self):
+        cfg = SFTConfig()
+        assert cfg.save_total_limit == 5
 
     def test_custom_config(self):
         cfg = SFTConfig(
@@ -91,3 +111,12 @@ class TestSentinelSFTTrainer:
         trainer = SentinelSFTTrainer()
         with pytest.raises(RuntimeError, match="prepare_model"):
             trainer.merge_and_save("test-path")
+
+    def test_train_accepts_eval_dataset(self):
+        """train() signature accepts optional eval_dataset."""
+        import inspect
+
+        sig = inspect.signature(SentinelSFTTrainer.train)
+        assert "eval_dataset" in sig.parameters
+        param = sig.parameters["eval_dataset"]
+        assert param.default is None

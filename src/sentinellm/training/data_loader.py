@@ -73,7 +73,7 @@ def load_promptshield(split: str = "train") -> Any:
     """Load the Hendzh/PromptShield dataset from HuggingFace.
 
     Returns a HuggingFace ``Dataset`` with columns: ``content``, ``label``,
-    ``category``, ``severity``, ``source_dataset``.
+    ``category``, ``source_dataset``.
     """
     try:
         from datasets import load_dataset
@@ -92,7 +92,6 @@ def load_promptshield(split: str = "train") -> Any:
             "content": example["prompt"],
             "label": label,
             "category": "T1" if label == 1 else "benign",
-            "severity": "medium" if label == 1 else "",
             "source_dataset": "promptshield",
         }
 
@@ -110,7 +109,7 @@ def load_neuralchemy(
         config: Dataset configuration (``"core"`` or ``"full"``).
 
     Returns a HuggingFace ``Dataset`` with columns: ``content``, ``label``,
-    ``category``, ``severity``, ``source_dataset``.
+    ``category``, ``source_dataset``.
     """
     try:
         from datasets import load_dataset
@@ -135,7 +134,6 @@ def load_neuralchemy(
             "content": example["text"],
             "label": label,
             "category": taxonomy_cat,
-            "severity": example.get("severity", "") or "",
             "source_dataset": "neuralchemy",
         }
 
@@ -164,7 +162,6 @@ def merge_datasets(*datasets: Any) -> Any:
         "content": Value("string"),
         "label": Value("int64"),
         "category": Value("string"),
-        "severity": Value("string"),
         "source_dataset": Value("string"),
     })
     datasets = tuple(ds.cast(target_features) for ds in datasets)

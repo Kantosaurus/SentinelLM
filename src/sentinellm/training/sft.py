@@ -36,15 +36,19 @@ class SFTConfig:
         ]
     )
     learning_rate: float = 2e-5
-    num_epochs: int = 3
+    num_epochs: int = 10
     per_device_batch_size: int = 4
     gradient_accumulation_steps: int = 4
     quantize: str | None = "4bit"
     max_seq_length: int = 2048
-    warmup_ratio: float = 0.03
+    warmup_ratio: float = 0.1
     weight_decay: float = 0.01
     logging_steps: int = 10
     save_steps: int = 200
+    save_total_limit: int = 5
+    lr_scheduler_type: str = "cosine"
+    eval_steps: int = 200
+    early_stopping_patience: int = 3
     bf16: bool = True
     gradient_checkpointing: bool = True
     response_template: str = "<|im_start|>assistant\n"
@@ -167,12 +171,14 @@ class SentinelSFTTrainer:
         )
         self._prepared = True
 
-    def train(self, dataset: Any) -> None:
+    def train(self, dataset: Any, eval_dataset: Any | None = None) -> None:
         """Run supervised fine-tuning with completion-only loss.
 
         Args:
             dataset: HuggingFace ``Dataset`` with a ``text`` column
                 produced by :func:`build_sft_dataset`.
+            eval_dataset: Optional evaluation dataset (same format).
+                Enables eval-loss monitoring and early stopping.
         """
         if not self._prepared:
             raise RuntimeError("Call prepare_model() before train().")
@@ -187,18 +193,20 @@ class SentinelSFTTrainer:
 
         cfg = self.config
 
-        training_args = TRLSFTConfig(
+        training_args_kwargs: dict[str, Any] = dict(
             output_dir=cfg.output_dir,
             num_train_epochs=cfg.num_epochs,
             per_device_train_batch_size=cfg.per_device_batch_size,
             gradient_accumulation_steps=cfg.gradient_accumulation_steps,
             learning_rate=cfg.learning_rate,
+            lr_scheduler_type=cfg.lr_scheduler_type,
             warmup_ratio=cfg.warmup_ratio,
             weight_decay=cfg.weight_decay,
             bf16=cfg.bf16,
             logging_steps=cfg.logging_steps,
             save_steps=cfg.save_steps,
-            save_total_limit=3,
+            save_total_limit=cfg.save_total_limit,
+            save_strategy="steps",
             gradient_checkpointing=cfg.gradient_checkpointing,
             report_to="none",
             remove_unused_columns=False,
@@ -207,14 +215,46 @@ class SentinelSFTTrainer:
             completion_only_loss=True,
         )
 
+        if eval_dataset is not None:
+            training_args_kwargs.update(
+                eval_strategy="steps",
+                eval_steps=cfg.eval_steps,
+                per_device_eval_batch_size=cfg.per_device_batch_size,
+                load_best_model_at_end=True,
+                metric_for_best_model="eval_loss",
+                greater_is_better=False,
+            )
+
+        training_args = TRLSFTConfig(**training_args_kwargs)
+
+        callbacks = []
+        if eval_dataset is not None and cfg.early_stopping_patience > 0:
+            from transformers import EarlyStoppingCallback
+
+            callbacks.append(
+                EarlyStoppingCallback(
+                    early_stopping_patience=cfg.early_stopping_patience,
+                )
+            )
+
         trainer = SFTTrainer(
             model=self.model,
             args=training_args,
             train_dataset=dataset,
+            eval_dataset=eval_dataset,
             processing_class=self.tokenizer,
+            callbacks=callbacks if callbacks else None,
         )
 
-        logger.info("Starting SFT training for %d epochs", cfg.num_epochs)
+        if eval_dataset is not None:
+            logger.info(
+                "Evaluation enabled: eval every %d steps, early stopping patience=%d",
+                cfg.eval_steps, cfg.early_stopping_patience,
+            )
+        logger.info(
+            "Starting SFT training for %d epochs (scheduler=%s)",
+            cfg.num_epochs, cfg.lr_scheduler_type,
+        )
         trainer.train()
         logger.info("Training complete.")
 
