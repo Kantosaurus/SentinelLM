@@ -23,7 +23,7 @@ class SFTConfig:
     output_dir: str = "checkpoints/sentinellm-qwen-sft"
     lora_rank: int = 128
     lora_alpha: int = 256
-    lora_dropout: float = 0.05
+    lora_dropout: float = 0.1
     lora_target_modules: list[str] = field(
         default_factory=lambda: [
             "q_proj",
@@ -45,18 +45,22 @@ class SFTConfig:
     packing: bool = True
     warmup_ratio: float = 0.1
     weight_decay: float = 0.01
+    label_smoothing_factor: float = 0.1
     logging_steps: int = 10
     save_steps: int = 500
     save_total_limit: int = 5
     lr_scheduler_type: str = "cosine"
     eval_steps: int = 500
-    early_stopping_patience: int = 3
+    early_stopping_patience: int = 5
     bf16: bool = True
     gradient_checkpointing: bool = True
     response_template: str = "<|im_start|>assistant\n"
-    dataloader_num_workers: int = 4
+    dataloader_num_workers: int = 8
     dataloader_pin_memory: bool = True
+    dataloader_prefetch_factor: int = 4
     deepspeed_config: str | None = None
+    use_liger_kernel: bool = True
+    logging_dir: str | None = None
 
 
 class SentinelSFTTrainer:
@@ -90,6 +94,7 @@ class SentinelSFTTrainer:
             ) from exc
 
         cfg = self.config
+        distributed = cfg.deepspeed_config is not None
 
         # Compatibility shim: torch < 2.1 lacks nn.Module.set_submodule,
         # which newer transformers bitsandbytes integration requires.
@@ -115,14 +120,31 @@ class SentinelSFTTrainer:
 
         # Quantization config
         model_kwargs: dict[str, Any] = {
-            "device_map": "auto",
             "trust_remote_code": True,
+            "low_cpu_mem_usage": True,
         }
 
-        if cfg.quantize in ("4bit", "8bit"):
+        # device_map="auto" is incompatible with DeepSpeed / DDP — each
+        # process must own a full replica on its local GPU.  Only use it
+        # for single-GPU / model-parallel inference.
+        if not distributed:
+            model_kwargs["device_map"] = "auto"
+
+        # Skip quantization when running distributed — H200-class GPUs
+        # have ample VRAM and quantization is incompatible with DDP.
+        effective_quantize = cfg.quantize
+        if distributed and cfg.quantize in ("4bit", "8bit"):
+            logger.info(
+                "DeepSpeed enabled — disabling %s quantization "
+                "(incompatible with DDP; unnecessary with high-VRAM GPUs)",
+                cfg.quantize,
+            )
+            effective_quantize = None
+
+        if effective_quantize in ("4bit", "8bit"):
             from transformers import BitsAndBytesConfig
 
-            if cfg.quantize == "4bit":
+            if effective_quantize == "4bit":
                 model_kwargs["quantization_config"] = BitsAndBytesConfig(
                     load_in_4bit=True,
                     bnb_4bit_compute_dtype=torch.bfloat16,
@@ -149,17 +171,34 @@ class SentinelSFTTrainer:
                     "Install with: pip install flash-attn"
                 )
 
+        # Apply Liger fused kernels (RMSNorm, SwiGLU, CrossEntropy, RoPE).
+        # Patches the model class globally — must happen before from_pretrained
+        # so the model is constructed with fused modules from the start.
+        if cfg.use_liger_kernel:
+            try:
+                from liger_kernel.transformers import apply_liger_kernel_to_qwen2
+                apply_liger_kernel_to_qwen2()
+                logger.info("Liger kernel applied: fused RMSNorm, SwiGLU, CrossEntropy, RoPE")
+            except ImportError:
+                logger.info(
+                    "liger-kernel not installed; skipping fused kernel optimization. "
+                    "Install with: pip install liger-kernel"
+                )
+            except Exception:
+                logger.warning("Failed to apply Liger kernel; continuing without it", exc_info=True)
+
         # Load base model
         logger.info(
-            "Loading base model: %s (quantize=%s)",
-            cfg.base_model, cfg.quantize,
+            "Loading base model: %s (quantize=%s, distributed=%s)",
+            cfg.base_model, effective_quantize, distributed,
         )
         self.model = AutoModelForCausalLM.from_pretrained(
             cfg.base_model, **model_kwargs
         )
+        self.model.config.use_cache = False
 
         # Prepare for k-bit training if quantized
-        if cfg.quantize in ("4bit", "8bit"):
+        if effective_quantize in ("4bit", "8bit"):
             from peft import prepare_model_for_kbit_training
 
             self.model = prepare_model_for_kbit_training(
@@ -238,6 +277,7 @@ class SentinelSFTTrainer:
             ) from exc
 
         cfg = self.config
+        distributed = cfg.deepspeed_config is not None
 
         training_args_kwargs: dict[str, Any] = dict(
             output_dir=cfg.output_dir,
@@ -248,19 +288,23 @@ class SentinelSFTTrainer:
             lr_scheduler_type=cfg.lr_scheduler_type,
             warmup_ratio=cfg.warmup_ratio,
             weight_decay=cfg.weight_decay,
+            label_smoothing_factor=cfg.label_smoothing_factor,
             bf16=cfg.bf16,
             logging_steps=cfg.logging_steps,
             save_steps=cfg.save_steps,
             save_total_limit=cfg.save_total_limit,
             save_strategy="steps",
             gradient_checkpointing=cfg.gradient_checkpointing,
-            report_to="none",
+            gradient_checkpointing_kwargs={"use_reentrant": False},
+            report_to=["tensorboard"],
+            logging_dir=cfg.logging_dir or f"{cfg.output_dir}/logs",
             remove_unused_columns=False,
             max_length=cfg.max_seq_length,
             dataset_text_field="text",
             packing=cfg.packing,
             dataloader_num_workers=cfg.dataloader_num_workers,
             dataloader_pin_memory=cfg.dataloader_pin_memory,
+            dataloader_prefetch_factor=cfg.dataloader_prefetch_factor,
         )
 
         # Packing and completion_only_loss may conflict in some TRL versions.
@@ -271,6 +315,13 @@ class SentinelSFTTrainer:
 
         if cfg.deepspeed_config:
             training_args_kwargs["deepspeed"] = cfg.deepspeed_config
+
+        if distributed:
+            # DDP optimisations for multi-GPU training
+            training_args_kwargs["ddp_find_unused_parameters"] = False
+            training_args_kwargs["dataloader_drop_last"] = True
+            training_args_kwargs["torch_compile"] = True
+            training_args_kwargs["bf16_full_eval"] = True
 
         if eval_dataset is not None:
             training_args_kwargs.update(
@@ -285,6 +336,13 @@ class SentinelSFTTrainer:
         training_args = TRLSFTConfig(**training_args_kwargs)
 
         callbacks = []
+
+        # JSONL metrics logger — captures every log/eval entry for plotting
+        from sentinellm.training.callbacks import MetricsLoggerCallback
+
+        metrics_path = Path(cfg.output_dir) / "metrics.jsonl"
+        callbacks.append(MetricsLoggerCallback(metrics_path))
+
         if eval_dataset is not None and cfg.early_stopping_patience > 0:
             from transformers import EarlyStoppingCallback
 
@@ -308,9 +366,20 @@ class SentinelSFTTrainer:
                 "Evaluation enabled: eval every %d steps, early stopping patience=%d",
                 cfg.eval_steps, cfg.early_stopping_patience,
             )
+        # Log effective batch size (accounts for multi-GPU world size)
+        import torch
+        world_size = torch.distributed.get_world_size() if torch.distributed.is_initialized() else 1
+        effective_batch = (
+            cfg.per_device_batch_size
+            * cfg.gradient_accumulation_steps
+            * world_size
+        )
         logger.info(
-            "Starting SFT training for %d epochs (scheduler=%s, packing=%s)",
+            "Starting SFT training for %d epochs (scheduler=%s, packing=%s, "
+            "effective_batch=%d [%d x %d x %d GPUs])",
             cfg.num_epochs, cfg.lr_scheduler_type, cfg.packing,
+            effective_batch, cfg.per_device_batch_size,
+            cfg.gradient_accumulation_steps, world_size,
         )
         trainer.train()
         logger.info("Training complete.")

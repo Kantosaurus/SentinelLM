@@ -263,6 +263,10 @@ class StratifiedKFoldSFT:
                 dataloader_num_workers=sft_cfg.dataloader_num_workers,
                 dataloader_pin_memory=sft_cfg.dataloader_pin_memory,
                 deepspeed_config=sft_cfg.deepspeed_config,
+                dataloader_prefetch_factor=sft_cfg.dataloader_prefetch_factor,
+                label_smoothing_factor=sft_cfg.label_smoothing_factor,
+                use_liger_kernel=sft_cfg.use_liger_kernel,
+                logging_dir=f"{fold_output_dir}/logs",
             )
 
             # Reuse base model if provided; otherwise load fresh

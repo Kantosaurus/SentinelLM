@@ -16,19 +16,23 @@ class TestSFTConfig:
 
     def test_lora_rank(self):
         cfg = SFTConfig()
-        assert cfg.lora_rank == 64
+        assert cfg.lora_rank == 128
 
     def test_lora_alpha(self):
         cfg = SFTConfig()
-        assert cfg.lora_alpha == 128
+        assert cfg.lora_alpha == 256
+
+    def test_lora_dropout(self):
+        cfg = SFTConfig()
+        assert cfg.lora_dropout == 0.1
 
     def test_learning_rate(self):
         cfg = SFTConfig()
-        assert cfg.learning_rate == 2e-5
+        assert cfg.learning_rate == 5e-5
 
     def test_epochs(self):
         cfg = SFTConfig()
-        assert cfg.num_epochs == 10
+        assert cfg.num_epochs == 5
 
     def test_quantize_default(self):
         cfg = SFTConfig()
@@ -61,15 +65,31 @@ class TestSFTConfig:
 
     def test_eval_steps_default(self):
         cfg = SFTConfig()
-        assert cfg.eval_steps == 200
+        assert cfg.eval_steps == 500
 
     def test_early_stopping_patience_default(self):
         cfg = SFTConfig()
-        assert cfg.early_stopping_patience == 3
+        assert cfg.early_stopping_patience == 5
 
     def test_save_total_limit_default(self):
         cfg = SFTConfig()
         assert cfg.save_total_limit == 5
+
+    def test_label_smoothing_default(self):
+        cfg = SFTConfig()
+        assert cfg.label_smoothing_factor == 0.1
+
+    def test_dataloader_prefetch_factor_default(self):
+        cfg = SFTConfig()
+        assert cfg.dataloader_prefetch_factor == 4
+
+    def test_use_liger_kernel_default(self):
+        cfg = SFTConfig()
+        assert cfg.use_liger_kernel is True
+
+    def test_dataloader_num_workers_default(self):
+        cfg = SFTConfig()
+        assert cfg.dataloader_num_workers == 8
 
     def test_custom_config(self):
         cfg = SFTConfig(

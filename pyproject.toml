@@ -51,6 +51,8 @@ training = [
     "scikit-learn",
     "flash-attn",
     "deepspeed",
+    "liger-kernel",
+    "tensorboard",
 ]
 bench = [
     "pandas",

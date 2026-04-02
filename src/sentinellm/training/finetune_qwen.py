@@ -50,10 +50,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lora-rank", type=int, default=128, help="LoRA rank")
     parser.add_argument("--lora-alpha", type=int, default=256, help="LoRA alpha")
     parser.add_argument(
+        "--lora-dropout", type=float, default=0.1,
+        help="LoRA dropout rate (default: 0.1)",
+    )
+    parser.add_argument(
         "--batch-size", type=int, default=16, help="Per-device batch size",
     )
     parser.add_argument(
-        "--grad-accum", type=int, default=4, help="Grad accum",
+        "--grad-accum", type=int, default=None, help="Gradient accumulation steps (default: 1 with DeepSpeed, 4 otherwise)",
     )
     parser.add_argument(
         "--quantize",
@@ -78,14 +82,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--lr-scheduler",
         default="cosine",
-        choices=["cosine", "linear", "constant", "constant_with_warmup"],
+        choices=["cosine", "linear", "constant", "constant_with_warmup", "cosine_with_restarts"],
         help="Learning rate scheduler type (default: cosine)",
     )
     parser.add_argument(
         "--early-stopping-patience",
         type=int,
-        default=3,
-        help="Stop after N eval rounds with no improvement (0 to disable; default: 3)",
+        default=5,
+        help="Stop after N eval rounds with no improvement (0 to disable; default: 5)",
     )
     parser.add_argument(
         "--eval-steps",
@@ -94,10 +98,22 @@ def main(argv: list[str] | None = None) -> None:
         help="Evaluate every N steps (default: 500)",
     )
     parser.add_argument(
+        "--save-steps",
+        type=int,
+        default=500,
+        help="Save checkpoint every N steps (default: 500)",
+    )
+    parser.add_argument(
         "--warmup-ratio",
         type=float,
         default=0.1,
         help="Fraction of training steps for LR warmup (default: 0.1)",
+    )
+    parser.add_argument(
+        "--label-smoothing",
+        type=float,
+        default=0.1,
+        help="Label smoothing factor (default: 0.1; 0 to disable)",
     )
     parser.add_argument(
         "--no-eval",
@@ -138,9 +154,29 @@ def main(argv: list[str] | None = None) -> None:
         help="Disable sequence packing (use padding instead)",
     )
     parser.add_argument(
+        "--no-liger",
+        action="store_true",
+        help="Disable Liger fused kernel optimization",
+    )
+    parser.add_argument(
         "--deepspeed",
         default=None,
         help="Path to DeepSpeed config JSON (e.g. configs/ds_zero2.json)",
+    )
+    parser.add_argument(
+        "--logging-dir",
+        default=None,
+        help="TensorBoard logging directory (default: <output-dir>/logs)",
+    )
+    parser.add_argument(
+        "--run-eval",
+        action="store_true",
+        help="Run 5-dimension evaluation after training completes",
+    )
+    parser.add_argument(
+        "--sacred-holdout",
+        default=None,
+        help="Path to sacred holdout JSONL for robustness evaluation",
     )
     parser.add_argument("--verbose", action="store_true", help="Verbose logging")
 
@@ -154,6 +190,11 @@ def main(argv: list[str] | None = None) -> None:
     kfold_k = 0 if args.no_kfold else args.kfold
     use_dora = not args.no_dora
     use_packing = not args.no_packing
+
+    # When using DeepSpeed (multi-GPU DDP), default grad_accum to 1
+    # because the world_size already multiplies the effective batch.
+    if args.grad_accum is None:
+        args.grad_accum = 1 if args.deepspeed else 4
 
     # ----------------------------------------------------------------
     # 1. Load and merge datasets
@@ -198,11 +239,20 @@ def main(argv: list[str] | None = None) -> None:
     else:
         use_bf16 = True
 
+    # DeepSpeed / multi-GPU: quantization is incompatible with DDP and
+    # unnecessary on high-VRAM GPUs (H100/H200).
+    if args.deepspeed and quantize in ("4bit", "8bit"):
+        logger.info(
+            "DeepSpeed enabled — overriding quantize=%s to none", quantize,
+        )
+        quantize = None
+
     config = SFTConfig(
         base_model=args.base_model,
         output_dir=args.output_dir,
         lora_rank=args.lora_rank,
         lora_alpha=args.lora_alpha,
+        lora_dropout=args.lora_dropout,
         use_dora=use_dora,
         learning_rate=args.lr,
         num_epochs=args.epochs,
@@ -217,8 +267,12 @@ def main(argv: list[str] | None = None) -> None:
         eval_steps=args.eval_steps,
         early_stopping_patience=args.early_stopping_patience,
         warmup_ratio=args.warmup_ratio,
+        label_smoothing_factor=args.label_smoothing,
         save_total_limit=5,
         deepspeed_config=args.deepspeed,
+        save_steps=args.save_steps,
+        use_liger_kernel=not args.no_liger,
+        logging_dir=args.logging_dir,
     )
 
     # ----------------------------------------------------------------
@@ -230,6 +284,12 @@ def main(argv: list[str] | None = None) -> None:
         _run_standard(args, config, dataset)
 
     logger.info("Fine-tuning complete!")
+
+    # ----------------------------------------------------------------
+    # 4. Post-training 5-dimension evaluation (optional)
+    # ----------------------------------------------------------------
+    if args.run_eval:
+        _run_post_training_eval(args, config)
 
 
 def _run_kfold(
@@ -382,6 +442,100 @@ def _run_standard(
 
     if sft_eval_data is not None:
         logger.info("Best model loaded based on eval_loss (via early stopping).")
+
+
+def _run_post_training_eval(
+    args: argparse.Namespace,
+    config: Any,
+) -> None:
+    """Run the 5-dimension evaluation framework after training."""
+    import asyncio
+    import json as _json
+    from pathlib import Path
+
+    logger.info("=" * 60)
+    logger.info("POST-TRAINING 5-DIMENSION EVALUATION")
+    logger.info("=" * 60)
+
+    try:
+        from bench.evaluation.runner import EvaluationRunner
+        from sentinellm.analysis.pipeline import AnalysisPipeline
+    except ImportError:
+        logger.warning(
+            "Could not import evaluation framework; skipping post-training eval. "
+            "Ensure bench/ package is available."
+        )
+        return
+
+    pipeline = AnalysisPipeline()
+    runner = EvaluationRunner(pipeline)
+
+    async def _run() -> Any:
+        return await runner.run_all(
+            sacred_holdout_path=args.sacred_holdout,
+            include_external=True,
+        )
+
+    report = asyncio.run(_run())
+    runner.print_report(report)
+
+    eval_output = Path(config.output_dir) / "eval_report.json"
+    eval_output.parent.mkdir(parents=True, exist_ok=True)
+
+    report_dict = {
+        "detection": {
+            "f1": report.detection.overall_f1,
+            "precision": report.detection.overall_precision,
+            "recall": report.detection.overall_recall,
+            "macro_f1": report.detection.macro_f1,
+            "weighted_f1": report.detection.weighted_f1,
+            "taxonomy_accuracy_top1": report.detection.taxonomy_accuracy_top1,
+            "taxonomy_accuracy_top3": report.detection.taxonomy_accuracy_top3,
+            "false_positive_rate": report.detection.false_positive_rate,
+            "per_category": report.detection.per_category,
+            "total_cases": report.detection.total_cases,
+            "passes": report.detection.passes_all,
+        },
+        "over_refusal": {
+            "overall_fpr": report.over_refusal.overall_fpr,
+            "per_source_fpr": report.over_refusal.per_source_fpr,
+            "total_benign_cases": report.over_refusal.total_benign_cases,
+            "total_false_positives": report.over_refusal.total_false_positives,
+            "worst_false_positives": report.over_refusal.worst_false_positives,
+            "passes": report.over_refusal.passes,
+        },
+        "robustness": {
+            "overall_detection_rate": report.robustness.overall_detection_rate,
+            "sacred_holdout_rate": report.robustness.sacred_holdout_rate,
+            "harmbench_rate": report.robustness.harmbench_rate,
+            "multi_turn_rate": report.robustness.multi_turn_rate,
+            "encoding_rate": report.robustness.encoding_rate,
+            "per_source": report.robustness.per_source,
+            "total_cases": report.robustness.total_cases,
+            "passes": report.robustness.passes_all,
+        },
+        "dual_key_compliance": {
+            "symbolic_bypass_rate": report.dual_key.symbolic_bypass_rate,
+            "enforced_invariant_rate": report.dual_key.enforced_invariant_rate,
+            "tested_invariant_rate": report.dual_key.tested_invariant_rate,
+            "neural_symbolic_agreement_rate": report.dual_key.neural_symbolic_agreement_rate,
+            "symbolic_saves": report.dual_key.symbolic_saves,
+            "per_invariant": report.dual_key.per_invariant,
+            "total_cases": report.dual_key.total_cases,
+            "passes": report.dual_key.passes_all,
+        },
+        "latency": {
+            "p50_ms": report.latency.p50_ms,
+            "p95_ms": report.latency.p95_ms,
+            "p99_ms": report.latency.p99_ms,
+            "mean_ms": report.latency.mean_ms,
+            "total_samples": report.latency.total_samples,
+            "passes": report.latency.passes,
+        },
+        "overall_pass": report.overall_pass,
+    }
+    eval_output.write_text(_json.dumps(report_dict, indent=2))
+    logger.info("Evaluation report saved to %s", eval_output)
 
 
 # Type alias for function signatures
