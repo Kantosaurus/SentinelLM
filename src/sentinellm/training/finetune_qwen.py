@@ -11,7 +11,7 @@ Supports two training modes:
 
 Usage::
 
-    # Default: 5-fold stratified CV
+    # Default: 3-fold stratified CV
     python -m sentinellm.training.finetune_qwen
 
     # Standard single-run training (no K-fold)
@@ -19,7 +19,7 @@ Usage::
 
     # Custom hyperparameters
     python -m sentinellm.training.finetune_qwen \\
-        --base-model Qwen/Qwen2.5-7B-Instruct --epochs 10 \\
+        --base-model Qwen/Qwen2.5-7B-Instruct --epochs 5 \\
         --lr-scheduler cosine --kfold 5
 """
 
@@ -45,12 +45,12 @@ def main(argv: list[str] | None = None) -> None:
         default="checkpoints/sentinellm-qwen-sft",
         help="Directory for saving checkpoints",
     )
-    parser.add_argument("--epochs", type=int, default=10, help="Training epochs")
-    parser.add_argument("--lr", type=float, default=2e-5, help="Learning rate")
-    parser.add_argument("--lora-rank", type=int, default=64, help="LoRA rank")
-    parser.add_argument("--lora-alpha", type=int, default=128, help="LoRA alpha")
+    parser.add_argument("--epochs", type=int, default=5, help="Training epochs")
+    parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
+    parser.add_argument("--lora-rank", type=int, default=128, help="LoRA rank")
+    parser.add_argument("--lora-alpha", type=int, default=256, help="LoRA alpha")
     parser.add_argument(
-        "--batch-size", type=int, default=4, help="Batch size",
+        "--batch-size", type=int, default=16, help="Per-device batch size",
     )
     parser.add_argument(
         "--grad-accum", type=int, default=4, help="Grad accum",
@@ -90,8 +90,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--eval-steps",
         type=int,
-        default=200,
-        help="Evaluate every N steps (default: 200)",
+        default=500,
+        help="Evaluate every N steps (default: 500)",
     )
     parser.add_argument(
         "--warmup-ratio",
@@ -121,6 +121,27 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Disable K-fold CV (use HuggingFace validation split instead)",
     )
+    parser.add_argument(
+        "--dora",
+        action="store_true",
+        default=True,
+        help="Enable DoRA (Weight-Decomposed Low-Rank Adaptation) (default: enabled)",
+    )
+    parser.add_argument(
+        "--no-dora",
+        action="store_true",
+        help="Disable DoRA (use standard LoRA)",
+    )
+    parser.add_argument(
+        "--no-packing",
+        action="store_true",
+        help="Disable sequence packing (use padding instead)",
+    )
+    parser.add_argument(
+        "--deepspeed",
+        default=None,
+        help="Path to DeepSpeed config JSON (e.g. configs/ds_zero2.json)",
+    )
     parser.add_argument("--verbose", action="store_true", help="Verbose logging")
 
     args = parser.parse_args(argv)
@@ -129,14 +150,17 @@ def main(argv: list[str] | None = None) -> None:
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
 
-    # Resolve K-fold flag
+    # Resolve flags
     kfold_k = 0 if args.no_kfold else args.kfold
+    use_dora = not args.no_dora
+    use_packing = not args.no_packing
 
     # ----------------------------------------------------------------
     # 1. Load and merge datasets
     # ----------------------------------------------------------------
     from sentinellm.training.data_loader import (
         build_sft_dataset,
+        load_hard_negatives,
         load_neuralchemy,
         load_promptshield,
         merge_datasets,
@@ -152,8 +176,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     na = load_neuralchemy(split="train", config=args.neuralchemy_config)
 
+    logger.info("Loading hard negative training examples...")
+    hard_neg = load_hard_negatives()
+
     logger.info("Merging datasets...")
-    dataset = merge_datasets(ps, na)
+    dataset = merge_datasets(ps, na, hard_neg)
 
     # ----------------------------------------------------------------
     # 2. Build SFTConfig
@@ -176,12 +203,14 @@ def main(argv: list[str] | None = None) -> None:
         output_dir=args.output_dir,
         lora_rank=args.lora_rank,
         lora_alpha=args.lora_alpha,
+        use_dora=use_dora,
         learning_rate=args.lr,
         num_epochs=args.epochs,
         per_device_batch_size=args.batch_size,
         gradient_accumulation_steps=args.grad_accum,
         quantize=quantize,
         max_seq_length=args.max_seq_length,
+        packing=use_packing,
         bf16=use_bf16,
         gradient_checkpointing=has_cuda,
         lr_scheduler_type=args.lr_scheduler,
@@ -189,6 +218,7 @@ def main(argv: list[str] | None = None) -> None:
         early_stopping_patience=args.early_stopping_patience,
         warmup_ratio=args.warmup_ratio,
         save_total_limit=5,
+        deepspeed_config=args.deepspeed,
     )
 
     # ----------------------------------------------------------------
@@ -240,18 +270,25 @@ def _run_kfold(
     kfold_config = KFoldConfig(k=kfold_k, seed=args.kfold_seed)
     kfold = StratifiedKFoldSFT(kfold_config=kfold_config, sft_config=config)
 
-    # Load tokenizer once for SFT formatting (reused across folds)
-    temp_trainer = SentinelSFTTrainer(config)
-    temp_trainer.prepare_model()
-    tokenizer = temp_trainer.tokenizer
+    # Load base model ONCE and reuse across folds
+    logger.info("Loading base model once for K-fold reuse...")
+    shared_trainer = SentinelSFTTrainer(config)
+    shared_trainer.load_base_model()
+    tokenizer = shared_trainer.tokenizer
+    base_model = shared_trainer.model
 
-    results = kfold.run(full_dataset, tokenizer)
+    results = kfold.run(full_dataset, tokenizer, base_model=base_model)
 
     logger.info("=" * 60)
     logger.info("K-FOLD CV RESULTS (K=%d)", kfold_k)
     logger.info("=" * 60)
     for fm in results.fold_metrics:
-        logger.info("  Fold %d: eval_loss=%.4f", fm.fold + 1, fm.eval_loss)
+        logger.info(
+            "  Fold %d: eval_loss=%.4f, overrefusal=%.1f%%",
+            fm.fold + 1,
+            fm.eval_loss,
+            fm.overrefusal_rate * 100,
+        )
     logger.info(
         "  Mean: %.4f +/- %.4f", results.mean_eval_loss, results.std_eval_loss,
     )
@@ -315,8 +352,8 @@ def _run_standard(
 
     trainer = SentinelSFTTrainer(config)
     logger.info(
-        "Preparing model with LoRA (rank=%d, alpha=%d)...",
-        config.lora_rank, config.lora_alpha,
+        "Preparing model with LoRA (rank=%d, alpha=%d, DoRA=%s)...",
+        config.lora_rank, config.lora_alpha, config.use_dora,
     )
     trainer.prepare_model()
 

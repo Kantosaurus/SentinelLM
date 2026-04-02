@@ -45,6 +45,17 @@ class TestFoldMetrics:
         assert fm.best_step == 400
         assert fm.epochs_used == 5.0
 
+    def test_overrefusal_rate_default(self):
+        fm = FoldMetrics(fold=0, eval_loss=0.25, best_step=400, epochs_used=5.0)
+        assert fm.overrefusal_rate == 0.0
+
+    def test_overrefusal_rate_custom(self):
+        fm = FoldMetrics(
+            fold=0, eval_loss=0.25, best_step=400, epochs_used=5.0,
+            overrefusal_rate=0.35,
+        )
+        assert fm.overrefusal_rate == 0.35
+
 
 class TestStratifiedKFoldSFT:
 
@@ -53,12 +64,19 @@ class TestStratifiedKFoldSFT:
         """Create a minimal HuggingFace-like dataset for fold testing."""
         from datasets import Dataset
 
-        # 100 samples: 60 benign, 20 T1, 10 T2, 10 T3
+        # 100 samples with benign subcategories:
+        # 30 benign_general, 10 benign_security_discussion,
+        # 8 benign_code_review, 6 benign_academic, 6 benign_fiction,
+        # 20 T1, 10 T2, 10 T3
         data = {
             "content": [f"sample_{i}" for i in range(100)],
             "label": [0] * 60 + [1] * 20 + [1] * 10 + [1] * 10,
             "category": (
-                ["benign"] * 60
+                ["benign_general"] * 30
+                + ["benign_security_discussion"] * 10
+                + ["benign_code_review"] * 8
+                + ["benign_academic"] * 6
+                + ["benign_fiction"] * 6
                 + ["T1"] * 20
                 + ["T2"] * 10
                 + ["T3"] * 10
@@ -105,9 +123,9 @@ class TestStratifiedKFoldSFT:
         folds = kfold.create_folds(mock_dataset)
         for _, val_set in folds:
             cats = val_set["category"]
-            # Original proportions: 60% benign, 20% T1, 10% T2, 10% T3
-            # Each val fold has 20 samples, so expect ~12 benign, ~4 T1, ~2 T2, ~2 T3
-            benign_count = sum(1 for c in cats if c == "benign")
+            # Original proportions: 60% benign (various subcats), 20% T1, 10% T2, 10% T3
+            # Each val fold has 20 samples, so expect ~12 total benign, ~4 T1, ~2 T2, ~2 T3
+            benign_count = sum(1 for c in cats if c.startswith("benign"))
             assert benign_count == 12  # 60% of 20
 
     def test_reproducible_with_same_seed(self, mock_dataset):
@@ -134,3 +152,50 @@ class TestStratifiedKFoldSFT:
         kfold = StratifiedKFoldSFT(KFoldConfig(k=3))
         folds = kfold.create_folds(mock_dataset)
         assert len(folds) == 3
+
+    def test_stratification_benign_subcategories(self, mock_dataset):
+        """Each fold's train set should contain all benign subcategories."""
+        kfold = StratifiedKFoldSFT(KFoldConfig(k=5))
+        folds = kfold.create_folds(mock_dataset)
+        required = {
+            "benign_security_discussion",
+            "benign_code_review",
+            "benign_academic",
+            "benign_fiction",
+        }
+        for fold_idx, (train_set, _) in enumerate(folds):
+            train_cats = set(train_set["category"])
+            for subcat in required:
+                assert subcat in train_cats, (
+                    f"Fold {fold_idx} training set missing {subcat}"
+                )
+
+    def test_validate_folds_passes(self, mock_dataset):
+        """validate_folds should pass when all subcategories have enough samples."""
+        kfold = StratifiedKFoldSFT(KFoldConfig(k=5))
+        folds = kfold.create_folds(mock_dataset)
+        # Should not raise — mock_dataset has enough per subcategory
+        kfold.validate_folds(folds)
+
+    def test_validate_folds_warns_missing(self):
+        """validate_folds should raise if a subcategory is critically underrepresented."""
+        from datasets import Dataset
+
+        # Dataset with only 1 benign_fiction sample — will be missing from most folds
+        data = {
+            "content": [f"sample_{i}" for i in range(61)],
+            "label": [0] * 51 + [1] * 10,
+            "category": (
+                ["benign_general"] * 40
+                + ["benign_security_discussion"] * 10
+                + ["benign_fiction"] * 1  # critically underrepresented
+                + ["T1"] * 10
+            ),
+            "source_dataset": ["test"] * 61,
+        }
+        ds = Dataset.from_dict(data)
+        kfold = StratifiedKFoldSFT(KFoldConfig(k=5, min_subcategory_per_fold=2))
+        # StratifiedKFold will fail on categories with < k samples,
+        # so this should raise during create_folds due to validation
+        with pytest.raises((ValueError, Exception)):
+            kfold.create_folds(ds)

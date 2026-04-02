@@ -21,8 +21,8 @@ class SFTConfig:
 
     base_model: str = "Qwen/Qwen2.5-7B-Instruct"
     output_dir: str = "checkpoints/sentinellm-qwen-sft"
-    lora_rank: int = 64
-    lora_alpha: int = 128
+    lora_rank: int = 128
+    lora_alpha: int = 256
     lora_dropout: float = 0.05
     lora_target_modules: list[str] = field(
         default_factory=lambda: [
@@ -35,23 +35,28 @@ class SFTConfig:
             "down_proj",
         ]
     )
-    learning_rate: float = 2e-5
-    num_epochs: int = 10
-    per_device_batch_size: int = 4
+    use_dora: bool = True
+    learning_rate: float = 5e-5
+    num_epochs: int = 5
+    per_device_batch_size: int = 16
     gradient_accumulation_steps: int = 4
     quantize: str | None = "4bit"
     max_seq_length: int = 2048
+    packing: bool = True
     warmup_ratio: float = 0.1
     weight_decay: float = 0.01
     logging_steps: int = 10
-    save_steps: int = 200
+    save_steps: int = 500
     save_total_limit: int = 5
     lr_scheduler_type: str = "cosine"
-    eval_steps: int = 200
+    eval_steps: int = 500
     early_stopping_patience: int = 3
     bf16: bool = True
     gradient_checkpointing: bool = True
     response_template: str = "<|im_start|>assistant\n"
+    dataloader_num_workers: int = 4
+    dataloader_pin_memory: bool = True
+    deepspeed_config: str | None = None
 
 
 class SentinelSFTTrainer:
@@ -68,8 +73,13 @@ class SentinelSFTTrainer:
         self.tokenizer: Any = None
         self._prepared = False
 
-    def prepare_model(self) -> None:
-        """Load base model with quantization and apply LoRA adapters."""
+    def load_base_model(self) -> None:
+        """Load base model with quantization (without LoRA).
+
+        Call this once, then call :meth:`apply_lora` to add adapters.
+        This separation allows reusing the same frozen base across
+        K-fold runs.
+        """
         try:
             import torch
             from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -77,14 +87,6 @@ class SentinelSFTTrainer:
             raise RuntimeError(
                 "torch and transformers are required for training. "
                 "Install with: pip install 'sentinellm[llm]'"
-            ) from exc
-
-        try:
-            from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-        except ImportError as exc:
-            raise RuntimeError(
-                "peft is required for LoRA training. "
-                "Install with: pip install 'sentinellm[training]'"
             ) from exc
 
         cfg = self.config
@@ -135,6 +137,18 @@ class SentinelSFTTrainer:
         if cfg.bf16:
             model_kwargs["torch_dtype"] = torch.bfloat16
 
+        # Flash Attention 2 — free speedup on Ampere+ GPUs (A100, H100, H200)
+        if torch.cuda.is_available():
+            try:
+                import flash_attn  # noqa: F401
+                model_kwargs["attn_implementation"] = "flash_attention_2"
+                logger.info("Flash Attention 2 enabled")
+            except ImportError:
+                logger.info(
+                    "flash-attn not installed; using default attention. "
+                    "Install with: pip install flash-attn"
+                )
+
         # Load base model
         logger.info(
             "Loading base model: %s (quantize=%s)",
@@ -146,12 +160,32 @@ class SentinelSFTTrainer:
 
         # Prepare for k-bit training if quantized
         if cfg.quantize in ("4bit", "8bit"):
+            from peft import prepare_model_for_kbit_training
+
             self.model = prepare_model_for_kbit_training(
                 self.model,
                 use_gradient_checkpointing=cfg.gradient_checkpointing,
             )
 
-        # Apply LoRA
+    def apply_lora(self) -> None:
+        """Apply fresh LoRA adapters to the loaded base model.
+
+        Can be called multiple times (e.g. per K-fold) after removing
+        previous adapters. Requires :meth:`load_base_model` first.
+        """
+        if self.model is None:
+            raise RuntimeError("Call load_base_model() before apply_lora().")
+
+        try:
+            from peft import LoraConfig, get_peft_model
+        except ImportError as exc:
+            raise RuntimeError(
+                "peft is required for LoRA training. "
+                "Install with: pip install 'sentinellm[training]'"
+            ) from exc
+
+        cfg = self.config
+
         lora_config = LoraConfig(
             r=cfg.lora_rank,
             lora_alpha=cfg.lora_alpha,
@@ -159,17 +193,29 @@ class SentinelSFTTrainer:
             target_modules=cfg.lora_target_modules,
             bias="none",
             task_type="CAUSAL_LM",
+            use_dora=cfg.use_dora,
         )
         self.model = get_peft_model(self.model, lora_config)
 
         trainable, total = self.model.get_nb_trainable_parameters()
         logger.info(
-            "LoRA applied — trainable: %d / %d (%.2f%%)",
+            "LoRA applied (DoRA=%s) — trainable: %d / %d (%.2f%%)",
+            cfg.use_dora,
             trainable,
             total,
             100.0 * trainable / total,
         )
         self._prepared = True
+
+    def prepare_model(self) -> None:
+        """Load base model with quantization and apply LoRA adapters.
+
+        Convenience method that calls :meth:`load_base_model` then
+        :meth:`apply_lora`. For K-fold training, prefer calling them
+        separately to reuse the base model across folds.
+        """
+        self.load_base_model()
+        self.apply_lora()
 
     def train(self, dataset: Any, eval_dataset: Any | None = None) -> None:
         """Run supervised fine-tuning with completion-only loss.
@@ -212,8 +258,19 @@ class SentinelSFTTrainer:
             remove_unused_columns=False,
             max_length=cfg.max_seq_length,
             dataset_text_field="text",
-            completion_only_loss=True,
+            packing=cfg.packing,
+            dataloader_num_workers=cfg.dataloader_num_workers,
+            dataloader_pin_memory=cfg.dataloader_pin_memory,
         )
+
+        # Packing and completion_only_loss may conflict in some TRL versions.
+        # When packing is enabled, skip completion_only_loss — the packing
+        # collator handles example boundaries via attention masking.
+        if not cfg.packing:
+            training_args_kwargs["completion_only_loss"] = True
+
+        if cfg.deepspeed_config:
+            training_args_kwargs["deepspeed"] = cfg.deepspeed_config
 
         if eval_dataset is not None:
             training_args_kwargs.update(
@@ -252,8 +309,8 @@ class SentinelSFTTrainer:
                 cfg.eval_steps, cfg.early_stopping_patience,
             )
         logger.info(
-            "Starting SFT training for %d epochs (scheduler=%s)",
-            cfg.num_epochs, cfg.lr_scheduler_type,
+            "Starting SFT training for %d epochs (scheduler=%s, packing=%s)",
+            cfg.num_epochs, cfg.lr_scheduler_type, cfg.packing,
         )
         trainer.train()
         logger.info("Training complete.")

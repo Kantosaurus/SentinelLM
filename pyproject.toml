@@ -49,6 +49,8 @@ training = [
     "datasets",
     "accelerate",
     "scikit-learn",
+    "flash-attn",
+    "deepspeed",
 ]
 bench = [
     "pandas",
