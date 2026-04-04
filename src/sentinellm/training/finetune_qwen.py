@@ -164,6 +164,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to DeepSpeed config JSON (e.g. configs/ds_zero2.json)",
     )
     parser.add_argument(
+        "--ddp-backend",
+        default=None,
+        choices=["nccl", "gloo", "mpi"],
+        help="Distributed backend for DDP (default: auto-detect; use 'gloo' when NCCL IPC is unavailable)",
+    )
+    parser.add_argument(
         "--logging-dir",
         default=None,
         help="TensorBoard logging directory (default: <output-dir>/logs)",
@@ -270,6 +276,7 @@ def main(argv: list[str] | None = None) -> None:
         label_smoothing_factor=args.label_smoothing,
         save_total_limit=5,
         deepspeed_config=args.deepspeed,
+        ddp_backend=args.ddp_backend,
         save_steps=args.save_steps,
         use_liger_kernel=not args.no_liger,
         logging_dir=args.logging_dir,

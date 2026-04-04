@@ -61,6 +61,7 @@ class SFTConfig:
     deepspeed_config: str | None = None
     use_liger_kernel: bool = True
     logging_dir: str | None = None
+    ddp_backend: str | None = None
 
 
 class SentinelSFTTrainer:
@@ -322,6 +323,8 @@ class SentinelSFTTrainer:
             training_args_kwargs["dataloader_drop_last"] = True
             training_args_kwargs["torch_compile"] = True
             training_args_kwargs["bf16_full_eval"] = True
+            if cfg.ddp_backend:
+                training_args_kwargs["ddp_backend"] = cfg.ddp_backend
 
         if eval_dataset is not None:
             training_args_kwargs.update(

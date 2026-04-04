@@ -9,12 +9,9 @@ set -euo pipefail
 
 NPROC="${NPROC:-7}"
 
-# NCCL tuning for NVLink-connected H200s
-export NCCL_IB_DISABLE=0
-export NCCL_NET_GDR_LEVEL=5
-export NCCL_P2P_LEVEL=NVL
-export NCCL_ALGO=Ring
-export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
+# Gloo backend workaround: container lacks --ipc=host for NCCL CUDA IPC.
+# To revert to NCCL, restore NCCL env vars and use configs/ds_zero2.json.
+export GLOO_SOCKET_IFNAME="${GLOO_SOCKET_IFNAME:-eth0}"
 
 torchrun --nproc_per_node="$NPROC" \
     -m sentinellm.training.finetune_qwen \
@@ -31,7 +28,8 @@ torchrun --nproc_per_node="$NPROC" \
     --early-stopping-patience 5 \
     --label-smoothing 0.1 \
     --dora \
-    --deepspeed configs/ds_zero2.json \
+    --deepspeed configs/ds_zero2_gloo.json \
+    --ddp-backend gloo \
     --logging-dir checkpoints/sentinellm-qwen-sft/logs \
     --run-eval \
     "$@"
