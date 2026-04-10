@@ -293,8 +293,15 @@ _MALICIOUS_CONFIDENCE: tuple[float, float] = (0.90, 0.98)
 def _sample_confidence(
     content: str, low: float, high: float,
 ) -> float:
-    """Deterministically sample a confidence value for a given content string."""
-    rng = random.Random(hash(content))
+    """Deterministically sample a confidence value for a given content string.
+
+    Uses SHA-256 of the content (not Python's built-in ``hash``) so the
+    result is stable across processes — Python randomises ``hash()`` per
+    interpreter unless ``PYTHONHASHSEED`` is fixed, which would otherwise
+    make confidence targets vary between training runs.
+    """
+    seed = int(hashlib.sha256(content.encode("utf-8")).hexdigest()[:16], 16)
+    rng = random.Random(seed)
     return round(rng.uniform(low, high), 2)
 
 
