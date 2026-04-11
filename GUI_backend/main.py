@@ -13,10 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_PATH = ROOT / "src"
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from sentinellm.analysis.pipeline import AnalysisPipeline
 from sentinellm.core.enums import InputSurface, TrustLevel
 from sentinellm.core.models import AnalysisRequest
+from GUI_backend.eval_router import create_eval_router
 
 app = FastAPI(title="SentineLLM GUI API")
 
@@ -29,6 +32,7 @@ app.add_middleware(
 )
 
 pipeline = AnalysisPipeline()
+app.include_router(create_eval_router(pipeline), prefix="/eval")
 
 
 class AnalyzePayload(BaseModel):
