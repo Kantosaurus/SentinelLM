@@ -298,12 +298,12 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
             except ModuleNotFoundError:
                 raise HTTPException(status_code=400, detail=f"Unknown suite: {name!r}")
 
-        # Both datasets are always evaluated; sample_size controls how many
-        # rows are drawn from each.
-        try:
-            all_cases.extend(_load_both_dataset_cases(payload.sample_size, payload.seed))
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
+        # Load datasets only when no suites are selected (dataset-only run).
+        if not payload.suites:
+            try:
+                all_cases.extend(_load_both_dataset_cases(payload.sample_size, payload.seed))
+            except RuntimeError as exc:
+                raise HTTPException(status_code=500, detail=str(exc))
 
         if not all_cases:
             raise HTTPException(

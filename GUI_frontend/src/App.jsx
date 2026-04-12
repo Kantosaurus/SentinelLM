@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import EvalPanel from "./EvalPanel";
 
 const API_BASE = "http://127.0.0.1:8000";
 
@@ -62,6 +63,7 @@ function App() {
   const [result, setResult] = useState(null);
   const [scenarios, setScenarios] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState("analysis");
 
   useEffect(() => {
     fetch(`${API_BASE}/demo-scenarios`)
@@ -257,55 +259,74 @@ function App() {
         </section>
       </div>
 
-      <section className="card layersCard">
-        <h2>Layer-by-Layer Analysis</h2>
+      <div className="tabBar">
+        <button
+          className={`tabBtn${activeTab === "analysis" ? " tabBtn--active" : ""}`}
+          onClick={() => setActiveTab("analysis")}
+        >
+          Layer Analysis
+        </button>
+        <button
+          className={`tabBtn${activeTab === "evaluation" ? " tabBtn--active" : ""}`}
+          onClick={() => setActiveTab("evaluation")}
+        >
+          Evaluation
+        </button>
+      </div>
 
-        {!result ? (
-          <div className="emptyState">No layer results yet.</div>
-        ) : (
-          <div className="layerList">
-            {result.layers.map((layer, idx) => (
-              <div className="layerCard" key={idx}>
-                <div className="layerHeader">
-                  <div>
-                    <h3>{layer.layer_name}</h3>
-                    <div className="muted">{layer.analysis_time_ms.toFixed(1)} ms</div>
+      {activeTab === "analysis" ? (
+        <section className="card layersCard">
+          <h2>Layer-by-Layer Analysis</h2>
+
+          {!result ? (
+            <div className="emptyState">No layer results yet.</div>
+          ) : (
+            <div className="layerList">
+              {result.layers.map((layer, idx) => (
+                <div className="layerCard" key={idx}>
+                  <div className="layerHeader">
+                    <div>
+                      <h3>{layer.layer_name}</h3>
+                      <div className="muted">{layer.analysis_time_ms.toFixed(1)} ms</div>
+                    </div>
+                    <div className={verdictClass(layer.verdict)}>{layer.verdict}</div>
                   </div>
-                  <div className={verdictClass(layer.verdict)}>{layer.verdict}</div>
-                </div>
 
-                <div className="confidenceRow">
-                  <span>Confidence</span>
-                  <strong>{layer.confidence.toFixed(2)}</strong>
-                </div>
+                  <div className="confidenceRow">
+                    <span>Confidence</span>
+                    <strong>{layer.confidence.toFixed(2)}</strong>
+                  </div>
 
-                <div className="meter small">
-                  <div
-                    className="meterFill"
-                    style={{ width: `${Math.min(layer.confidence * 100, 100)}%` }}
-                  />
-                </div>
+                  <div className="meter small">
+                    <div
+                      className="meterFill"
+                      style={{ width: `${Math.min(layer.confidence * 100, 100)}%` }}
+                    />
+                  </div>
 
-                {layer.flags?.length > 0 && (
-                  <div className="flagSection">
-                    <div className="muted">Flags</div>
-                    {layer.flags.map((flag, i) => (
-                      <div key={i} className="flagCard">
-                        <div className="flagTop">
-                          <span className="chip">{flag.taxonomy_id}</span>
-                          {flag.is_veto && <span className="chip danger">veto</span>}
+                  {layer.flags?.length > 0 && (
+                    <div className="flagSection">
+                      <div className="muted">Flags</div>
+                      {layer.flags.map((flag, i) => (
+                        <div key={i} className="flagCard">
+                          <div className="flagTop">
+                            <span className="chip">{flag.taxonomy_id}</span>
+                            {flag.is_veto && <span className="chip danger">veto</span>}
+                          </div>
+                          <div className="flagText">{flag.matched_text}</div>
+                          <div className="muted">{flag.description}</div>
                         </div>
-                        <div className="flagText">{flag.matched_text}</div>
-                        <div className="muted">{flag.description}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <EvalPanel />
+      )}
     </div>
   );
 }

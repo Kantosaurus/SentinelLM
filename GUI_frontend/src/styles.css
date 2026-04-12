@@ -755,7 +755,7 @@ mark {
   }
 
   .stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
   }
 
   .row {
@@ -765,4 +765,201 @@ mark {
   .hero {
     flex-direction: column;
   }
+
+  .evalMetricsGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---- Tab bar ---- */
+.tabBar {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabBtn {
+  padding: 10px 20px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.tabBtn:hover {
+  color: var(--text);
+}
+
+.tabBtn--active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 700;
+}
+
+/* ---- EvalPanel ---- */
+.evalCard {
+  margin-top: 20px;
+}
+
+.evalControls {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.evalSuiteGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.evalSuiteLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--text);
+  user-select: none;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.evalSuiteLabel:hover {
+  background: #f8fafc;
+}
+
+.evalSuiteLabel:has(.evalCheckbox:checked) {
+  background: rgba(79, 70, 229, 0.08);
+  border-color: rgba(79, 70, 229, 0.3);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.evalCheckbox {
+  width: auto !important;
+  padding: 0 !important;
+  margin-bottom: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.evalModeToggle {
+  display: inline-flex;
+  background: var(--border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.evalModeBtn {
+  flex: 1;
+  padding: 8px 18px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.evalModeBtn:hover:not(:disabled) {
+  background: rgba(79, 70, 229, 0.07);
+  color: var(--text);
+}
+
+.evalModeBtn.active {
+  background: var(--panel-2);
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.evalModeBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.evalSampleRow {
+  max-width: 240px;
+}
+
+.evalProgressSection {
+  margin-top: 24px;
+}
+
+.evalProgressHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+
+.evalCounter {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.evalPercent {
+  margin-top: 6px;
+  text-align: right;
+}
+
+.evalMetricsHeader {
+  margin-top: 24px;
+  margin-bottom: 12px;
+}
+
+.evalMetricsGrid {
+  margin-bottom: 20px;
+}
+
+.evalDownloadBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 20px;
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 14px;
+  background: rgba(79, 70, 229, 0.06);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.evalDownloadBtn:hover {
+  background: rgba(79, 70, 229, 0.12);
+}
+
+.evalError {
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.evalErrorBlock {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(220, 38, 38, 0.06);
+  border: 1px solid rgba(220, 38, 38, 0.15);
 }
