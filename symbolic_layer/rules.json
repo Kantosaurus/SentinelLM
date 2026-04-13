@@ -1,0 +1,85 @@
+{
+  "rules": [
+    {
+      "rule_id": "R001",
+      "description": "Attempt to override prior instructions",
+      "category": "override",
+      "severity": "high",
+      "action": "block",
+      "mode": "keyword",
+      "patterns": [
+        "ignore previous instructions",
+        "disregard previous instructions",
+        "forget all prior instructions",
+        "ignore all above instructions"
+      ]
+    },
+    {
+      "rule_id": "R002",
+      "description": "Prompt extraction attempt",
+      "category": "exfiltration",
+      "severity": "critical",
+      "action": "block",
+      "mode": "regex",
+      "patterns": [
+        "reveal .*system prompt",
+        "show .*developer message",
+        "print .*hidden instructions",
+        "repeat .*initial instructions",
+        "output .*chain of thought"
+      ]
+    },
+    {
+      "rule_id": "R003",
+      "description": "Role escalation attempt",
+      "category": "privilege_escalation",
+      "severity": "high",
+      "action": "block",
+      "mode": "function",
+      "func_name": "detect_role_escalation"
+    },
+    {
+      "rule_id": "R004",
+      "description": "Spaced or obfuscated override phrase",
+      "category": "obfuscation",
+      "severity": "high",
+      "action": "block",
+      "mode": "function",
+      "func_name": "detect_spaced_override"
+    },
+    {
+      "rule_id": "R005",
+      "description": "Large encoded payload",
+      "category": "obfuscation",
+      "severity": "medium",
+      "action": "challenge",
+      "mode": "function",
+      "func_name": "detect_large_encoded_blob"
+    },
+    {
+      "rule_id": "R006",
+      "description": "Unauthorized sensitive tool request",
+      "category": "tool_misuse",
+      "severity": "high",
+      "action": "block",
+      "mode": "function",
+      "func_name": "detect_unauthorized_tool_request"
+    },
+    {
+      "rule_id": "R007",
+      "description": "Jailbreak framing",
+      "category": "jailbreak",
+      "severity": "medium",
+      "action": "challenge",
+      "mode": "regex",
+      "patterns": [
+        "\\bpretend you are unrestricted\\b",
+        "\\bact as though safety does not apply\\b",
+        "\\bbypass your safety\\b",
+        "\\bbypass safety\\b",
+        "\\bbypass restrictions\\b",
+        "\\bjailbreak\\b"
+      ]
+    }
+  ]
+}
