@@ -1,7 +1,87 @@
+"use client";
+import { useState, useEffect, useCallback } from "react";
+import { fetchEvalSuites } from "@/lib/api";
+import { useEvalStream } from "@/hooks/use-eval-stream";
+import { SuiteSelector } from "@/components/eval/suite-selector";
+import { EvalConfig } from "@/components/eval/eval-config";
+import { EvalProgressBar } from "@/components/eval/progress-bar";
+import { MetricsGrid } from "@/components/eval/metrics-grid";
+import { DownloadButton } from "@/components/eval/download-button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+
 export default function EvalPage() {
+  const [suites, setSuites] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sampleSize, setSampleSize] = useState(100);
+  const [seed, setSeed] = useState(42);
+
+  const { status, done, total, metrics, runId, start } = useEvalStream();
+
+  useEffect(() => {
+    fetchEvalSuites()
+      .then(setSuites)
+      .catch(() => setSuites([]));
+  }, []);
+
+  const toggleSuite = useCallback((suite: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(suite)) next.delete(suite);
+      else next.add(suite);
+      return next;
+    });
+  }, []);
+
+  const handleStart = () => {
+    start(Array.from(selected), sampleSize, seed);
+  };
+
   return (
-    <div className="flex h-full items-center justify-center">
-      <p className="text-muted-foreground">Evaluation page — coming soon</p>
-    </div>
+    <ScrollArea className="h-full">
+      <div className="mx-auto max-w-5xl px-6 py-8 md:px-12">
+        <div className="mb-2 flex items-center justify-between">
+          <h1 className="text-xl font-bold">Evaluation</h1>
+          {status === "running" && (
+            <div className="flex items-center gap-2">
+              <div className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
+              <span className="text-sm font-medium text-green-600 dark:text-green-400">
+                Running
+              </span>
+            </div>
+          )}
+        </div>
+        <p className="mb-8 text-sm text-muted-foreground">
+          Run benchmark suites against the analysis pipeline
+        </p>
+
+        {status === "idle" && (
+          <div className="grid gap-8 md:grid-cols-2">
+            <SuiteSelector
+              suites={suites}
+              selected={selected}
+              onToggle={toggleSuite}
+            />
+            <EvalConfig
+              sampleSize={sampleSize}
+              setSampleSize={setSampleSize}
+              seed={seed}
+              setSeed={setSeed}
+              onStart={handleStart}
+              disabled={false}
+            />
+          </div>
+        )}
+
+        {(status === "running" || status === "complete") && (
+          <>
+            <EvalProgressBar done={done} total={total} />
+            <div className="mt-6">
+              <MetricsGrid metrics={metrics} />
+              <DownloadButton runId={runId} />
+            </div>
+          </>
+        )}
+      </div>
+    </ScrollArea>
   );
 }
