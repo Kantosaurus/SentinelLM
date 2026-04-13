@@ -3,6 +3,7 @@ import { useState } from "react";
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import type { LayerResult } from "@/lib/types";
 import { LayerRow } from "./layer-row";
+import { StaggerContainer, StaggerItem } from "@/components/ui/stagger";
 
 export function LayerDetails({ layers }: { layers: LayerResult[] }) {
   const [open, setOpen] = useState(false);
@@ -19,11 +20,13 @@ export function LayerDetails({ layers }: { layers: LayerResult[] }) {
         Layer-by-Layer Analysis
       </button>
       {open && (
-        <div className="flex flex-col gap-2">
+        <StaggerContainer className="flex flex-col gap-2">
           {layers.map((layer) => (
-            <LayerRow key={layer.layer_name} layer={layer} />
+            <StaggerItem key={layer.layer_name}>
+              <LayerRow layer={layer} />
+            </StaggerItem>
           ))}
-        </div>
+        </StaggerContainer>
       )}
     </div>
   );

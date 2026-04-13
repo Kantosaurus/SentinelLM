@@ -12,7 +12,7 @@ export default function AnalyzePage() {
       {messages.length === 0 ? (
         <DemoScenarios scenarios={scenarios} onSelect={send} />
       ) : (
-        <ChatContainer messages={messages} />
+        <ChatContainer messages={messages} loading={loading} />
       )}
       <ChatInput onSend={send} disabled={loading} />
     </div>

@@ -1,4 +1,4 @@
-import { Progress } from "@/components/ui/progress";
+import { motion } from "motion/react";
 
 export function EvalProgressBar({
   done,
@@ -17,7 +17,14 @@ export function EvalProgressBar({
           {done} / {total}
         </span>
       </div>
-      <Progress value={percent} className="h-1.5" />
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+        <motion.div
+          className="h-full rounded-full bg-primary"
+          initial={{ width: "0%" }}
+          animate={{ width: `${percent}%` }}
+          transition={{ type: "spring", stiffness: 100, damping: 30 }}
+        />
+      </div>
     </div>
   );
 }

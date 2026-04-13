@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import type { EvalMetrics } from "@/lib/types";
 
 interface MetricDef {
@@ -31,7 +32,11 @@ export function MetricsGrid({ metrics }: { metrics: EvalMetrics | null }) {
                 {m.label}
               </div>
               <div className={`text-xl font-bold transition-all ${m.color ?? "text-foreground"}`}>
-                {metrics ? m.format(metrics[m.key]) : "—"}
+                {metrics ? (
+                  <AnimatedNumber value={metrics[m.key]} format={m.format} className="" />
+                ) : (
+                  "—"
+                )}
               </div>
             </CardContent>
           </Card>

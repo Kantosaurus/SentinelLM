@@ -8,6 +8,8 @@ import { EvalProgressBar } from "@/components/eval/progress-bar";
 import { MetricsGrid } from "@/components/eval/metrics-grid";
 import { DownloadButton } from "@/components/eval/download-button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { FadeIn } from "@/components/ui/fade-in";
+import { StaggerContainer, StaggerItem } from "@/components/ui/stagger";
 
 export default function EvalPage() {
   const [suites, setSuites] = useState<string[]>([]);
@@ -39,47 +41,53 @@ export default function EvalPage() {
   return (
     <ScrollArea className="h-full">
       <div className="mx-auto max-w-5xl px-6 py-8 md:px-12">
-        <div className="mb-2 flex items-center justify-between">
-          <h1 className="font-heading text-xl font-bold tracking-tight">Evaluation</h1>
-          {status === "running" && (
-            <div className="flex items-center gap-2">
-              <div className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
-              <span className="text-sm font-medium text-green-600 dark:text-green-400">
-                Running
-              </span>
-            </div>
-          )}
-        </div>
-        <p className="mb-8 text-sm text-muted-foreground">
-          Run benchmark suites against the analysis pipeline
-        </p>
+        <FadeIn>
+          <div className="mb-2 flex items-center justify-between">
+            <h1 className="font-heading text-xl font-bold tracking-tight">Evaluation</h1>
+            {status === "running" && (
+              <div className="flex items-center gap-2">
+                <div className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
+                <span className="text-sm font-medium text-green-600 dark:text-green-400">
+                  Running
+                </span>
+              </div>
+            )}
+          </div>
+          <p className="mb-8 text-sm text-muted-foreground">
+            Run benchmark suites against the analysis pipeline
+          </p>
+        </FadeIn>
 
         {status === "idle" && (
-          <div className="grid gap-8 md:grid-cols-2">
-            <SuiteSelector
-              suites={suites}
-              selected={selected}
-              onToggle={toggleSuite}
-            />
-            <EvalConfig
-              sampleSize={sampleSize}
-              setSampleSize={setSampleSize}
-              seed={seed}
-              setSeed={setSeed}
-              onStart={handleStart}
-              disabled={false}
-            />
-          </div>
+          <StaggerContainer className="grid gap-8 md:grid-cols-2">
+            <StaggerItem>
+              <SuiteSelector
+                suites={suites}
+                selected={selected}
+                onToggle={toggleSuite}
+              />
+            </StaggerItem>
+            <StaggerItem>
+              <EvalConfig
+                sampleSize={sampleSize}
+                setSampleSize={setSampleSize}
+                seed={seed}
+                setSeed={setSeed}
+                onStart={handleStart}
+                disabled={false}
+              />
+            </StaggerItem>
+          </StaggerContainer>
         )}
 
         {(status === "running" || status === "complete") && (
-          <>
+          <FadeIn delay={0.1}>
             <EvalProgressBar done={done} total={total} />
             <div className="mt-6">
               <MetricsGrid metrics={metrics} />
               <DownloadButton runId={runId} />
             </div>
-          </>
+          </FadeIn>
         )}
       </div>
     </ScrollArea>

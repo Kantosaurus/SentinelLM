@@ -1,4 +1,6 @@
+"use client";
 import type { DemoScenario } from "@/lib/types";
+import { StaggerContainer, StaggerItem } from "@/components/ui/stagger";
 
 export function DemoScenarios({
   scenarios,
@@ -8,16 +10,16 @@ export function DemoScenarios({
   onSelect: (content: string) => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-10 px-6">
-      <div className="text-center max-w-md">
+    <StaggerContainer className="flex flex-col items-center justify-center h-full gap-10 px-6">
+      <StaggerItem className="text-center max-w-md">
         <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground">
           SentineLLM
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           Paste a prompt to analyze for injection attacks, jailbreaks, and other security threats.
         </p>
-      </div>
-      <div className="flex flex-wrap justify-center gap-2.5 max-w-lg">
+      </StaggerItem>
+      <StaggerItem className="flex flex-wrap justify-center gap-2.5 max-w-lg">
         {scenarios.map((scenario) => (
           <button
             key={scenario.label}
@@ -27,7 +29,7 @@ export function DemoScenarios({
             {scenario.label}
           </button>
         ))}
-      </div>
-    </div>
+      </StaggerItem>
+    </StaggerContainer>
   );
 }

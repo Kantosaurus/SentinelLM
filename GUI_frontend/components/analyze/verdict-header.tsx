@@ -1,3 +1,4 @@
+import { motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import type { AnalysisResult } from "@/lib/types";
 import { VERDICT_STYLES } from "@/lib/types";
@@ -7,9 +8,15 @@ export function VerdictHeader({ summary }: { summary: AnalysisResult["summary"] 
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
-      <Badge variant="outline" className={`${style.bg} ${style.text} border font-bold uppercase`}>
-        {summary.final_verdict}
-      </Badge>
+      <motion.span
+        initial={{ scale: 0.8, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 400, damping: 20, delay: 0.1 }}
+      >
+        <Badge variant="outline" className={`${style.bg} ${style.text} border font-bold uppercase`}>
+          {summary.final_verdict}
+        </Badge>
+      </motion.span>
       <span className="text-xs text-muted-foreground">•</span>
       <span className="text-xs text-muted-foreground">{summary.analysis_time_ms.toFixed(1)}ms</span>
       <span className="text-xs text-muted-foreground">•</span>
