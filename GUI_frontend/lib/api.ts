@@ -1,0 +1,45 @@
+import type { AnalysisResult, DemoScenario } from "./types";
+
+const API_BASE = "http://127.0.0.1:8000";
+
+export async function fetchDemoScenarios(): Promise<DemoScenario[]> {
+  const res = await fetch(`${API_BASE}/demo-scenarios`);
+  if (!res.ok) throw new Error("Failed to fetch demo scenarios");
+  const data = await res.json();
+  return data.scenarios;
+}
+
+export async function analyzePrompt(content: string): Promise<AnalysisResult> {
+  const res = await fetch(`${API_BASE}/analyze`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) throw new Error("Analysis failed");
+  return res.json();
+}
+
+export async function fetchEvalSuites(): Promise<string[]> {
+  const res = await fetch(`${API_BASE}/eval/suites`);
+  if (!res.ok) throw new Error("Failed to fetch eval suites");
+  const data = await res.json();
+  return data.suites;
+}
+
+export function startEvalStream(
+  suites: string[],
+  sampleSize: number,
+  seed: number,
+  signal?: AbortSignal
+): Promise<Response> {
+  return fetch(`${API_BASE}/eval/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ suites, sample_size: sampleSize, seed }),
+    signal,
+  });
+}
+
+export function getEvalDownloadUrl(runId: string): string {
+  return `${API_BASE}/eval/download/${runId}`;
+}
