@@ -60,7 +60,7 @@ export function AppSidebar({ children }: { children: React.ReactNode }) {
         </SidebarBody>
       </Sidebar>
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex h-full w-full flex-1 flex-col rounded-tl-2xl border-l border-t border-border bg-background">
+        <div className="main-content flex h-full w-full flex-1 flex-col rounded-tl-2xl border-l border-t border-border bg-background">
           {children}
         </div>
       </div>

@@ -130,3 +130,42 @@
     @apply font-sans;
   }
 }
+
+/* View Transitions */
+@supports (view-transition-name: main-content) {
+  .main-content {
+    view-transition-name: main-content;
+  }
+
+  ::view-transition-old(main-content) {
+    animation: vt-fade-out 0.15s ease-out;
+  }
+
+  ::view-transition-new(main-content) {
+    animation: vt-fade-in 0.2s ease-out 0.05s both;
+  }
+
+  @keyframes vt-fade-out {
+    from { opacity: 1; filter: blur(0); }
+    to { opacity: 0; filter: blur(2px); }
+  }
+
+  @keyframes vt-fade-in {
+    from { opacity: 0; filter: blur(2px); transform: translateY(4px); }
+    to { opacity: 1; filter: blur(0); transform: translateY(0); }
+  }
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

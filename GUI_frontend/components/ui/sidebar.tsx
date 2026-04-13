@@ -4,6 +4,7 @@ import React, { useState, createContext, useContext } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMenu2, IconX } from "@tabler/icons-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 interface Links {
   label: string;
@@ -157,9 +158,23 @@ export const SidebarLink = ({
   active?: boolean;
 }) => {
   const { open, animate } = useSidebar();
+  const router = useRouter();
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (active) return;
+    e.preventDefault();
+    const navigate = () => router.push(link.href);
+    if (typeof document !== "undefined" && "startViewTransition" in document) {
+      (document as Document & { startViewTransition: (cb: () => void) => void }).startViewTransition(navigate);
+    } else {
+      navigate();
+    }
+  };
+
   return (
     <Link
       href={link.href}
+      onClick={handleClick}
       className={cn(
         "group/sidebar flex items-center justify-start gap-2 rounded-md py-2 px-2",
         active && "bg-neutral-200 dark:bg-neutral-700",
