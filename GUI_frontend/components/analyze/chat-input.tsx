@@ -39,7 +39,7 @@ export function ChatInput({
 
   return (
     <div className="px-4 pb-6 pt-4 md:px-12">
-      <div className="flex items-end gap-3 rounded-2xl border bg-neutral-50 px-4 py-3 dark:border-neutral-700 dark:bg-neutral-800">
+      <div className="flex items-end gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-sm transition-colors focus-within:border-primary/40 dark:shadow-none">
         <textarea
           ref={textareaRef}
           value={value}
@@ -54,7 +54,7 @@ export function ChatInput({
         <button
           onClick={handleSend}
           disabled={disabled || !value.trim()}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-teal-500 text-white transition-opacity disabled:opacity-40"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:opacity-90 disabled:opacity-30"
         >
           <IconArrowUp className="h-4 w-4" />
         </button>

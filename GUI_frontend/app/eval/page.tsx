@@ -40,7 +40,7 @@ export default function EvalPage() {
     <ScrollArea className="h-full">
       <div className="mx-auto max-w-5xl px-6 py-8 md:px-12">
         <div className="mb-2 flex items-center justify-between">
-          <h1 className="text-xl font-bold">Evaluation</h1>
+          <h1 className="font-heading text-xl font-bold tracking-tight">Evaluation</h1>
           {status === "running" && (
             <div className="flex items-center gap-2">
               <div className="h-2 w-2 animate-pulse rounded-full bg-green-500" />

@@ -39,7 +39,7 @@ export function AppSidebar({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-gray-100 md:flex-row dark:bg-neutral-800">
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-muted/40 md:flex-row dark:bg-background">
       <Sidebar open={open} setOpen={setOpen}>
         <SidebarBody className="justify-between gap-10">
           <div className="flex flex-1 flex-col overflow-x-hidden overflow-y-auto">
@@ -60,7 +60,7 @@ export function AppSidebar({ children }: { children: React.ReactNode }) {
         </SidebarBody>
       </Sidebar>
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex h-full w-full flex-1 flex-col rounded-tl-2xl border border-neutral-200 bg-white md:p-0 dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="flex h-full w-full flex-1 flex-col rounded-tl-2xl border-l border-t border-border bg-background">
           {children}
         </div>
       </div>
@@ -74,7 +74,7 @@ const Logo = () => (
     <motion.span
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="font-medium text-black whitespace-pre dark:text-white"
+      className="font-heading font-semibold text-foreground whitespace-pre tracking-tight"
     >
       SentineLLM
     </motion.span>

@@ -8,19 +8,21 @@ export function DemoScenarios({
   onSelect: (content: string) => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-8">
-      <div className="text-center">
-        <h2 className="text-2xl font-bold text-foreground">SentineLLM</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Paste a prompt to analyze it for security threats
+    <div className="flex flex-col items-center justify-center h-full gap-10 px-6">
+      <div className="text-center max-w-md">
+        <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground">
+          SentineLLM
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Paste a prompt to analyze for injection attacks, jailbreaks, and other security threats.
         </p>
       </div>
-      <div className="flex flex-wrap justify-center gap-2 max-w-lg">
+      <div className="flex flex-wrap justify-center gap-2.5 max-w-lg">
         {scenarios.map((scenario) => (
           <button
             key={scenario.label}
             onClick={() => onSelect(scenario.content)}
-            className="rounded-xl border bg-white px-4 py-2 text-sm text-neutral-600 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
+            className="rounded-lg border border-border bg-card px-4 py-2.5 text-[13px] font-medium text-foreground/80 transition-all hover:border-primary/30 hover:bg-primary/5 hover:text-foreground dark:hover:bg-primary/10"
           >
             {scenario.label}
           </button>

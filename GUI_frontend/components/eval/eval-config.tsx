@@ -44,7 +44,7 @@ export function EvalConfig({
       <Button
         onClick={onStart}
         disabled={disabled}
-        className="bg-gradient-to-br from-indigo-500 to-teal-500 text-white"
+        className=""
       >
         Start Evaluation
       </Button>
