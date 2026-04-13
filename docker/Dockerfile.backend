@@ -1,0 +1,22 @@
+FROM pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime
+
+WORKDIR /app
+
+# System deps for bitsandbytes and general build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy project files
+COPY pyproject.toml ./
+COPY src/ src/
+COPY GUI_backend/ GUI_backend/
+COPY bench/ bench/
+
+# Install sentinellm with LLM extras + peft for LoRA + GUI backend deps
+RUN pip install --no-cache-dir -e '.[llm]' peft \
+    && pip install --no-cache-dir fastapi uvicorn pydantic-settings
+
+EXPOSE 8000
+
+CMD ["uvicorn", "GUI_backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

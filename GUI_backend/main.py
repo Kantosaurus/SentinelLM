@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,29 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-pipeline = AnalysisPipeline()
+# Build pipeline — use local model backend when SENTINELLM_MODEL_NAME is set,
+# otherwise fall back to lexical-only analysis.
+_model_name = os.environ.get("SENTINELLM_MODEL_NAME")
+if _model_name:
+    from sentinellm.backends.local_model_backend import LocalModelBackend
+    from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
+    from sentinellm.analysis.layer3_intent import IntentAnalyzer
+
+    _adapter_path = os.environ.get("SENTINELLM_ADAPTER_PATH")
+    _quantize = os.environ.get("SENTINELLM_QUANTIZE", "4bit")
+
+    _backend = LocalModelBackend(
+        model_name=_model_name,
+        adapter_path=_adapter_path,
+        quantize=_quantize,
+    )
+    pipeline = AnalysisPipeline(
+        semantic=SemanticAnalyzer(_backend),
+        intent=IntentAnalyzer(_backend),
+    )
+else:
+    pipeline = AnalysisPipeline()
+
 app.include_router(create_eval_router(pipeline), prefix="/eval")
 
 

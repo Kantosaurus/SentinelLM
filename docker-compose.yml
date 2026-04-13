@@ -1,0 +1,33 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - huggingface-cache:/root/.cache/huggingface
+      - ./checkpoints:/app/checkpoints
+    environment:
+      - SENTINELLM_MODEL_NAME=Qwen/Qwen2.5-7B-Instruct
+      - SENTINELLM_ADAPTER_PATH=/app/checkpoints/sentinellm-qwen-sft
+      - SENTINELLM_QUANTIZE=4bit
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  huggingface-cache:
