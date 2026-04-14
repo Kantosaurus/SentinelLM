@@ -18,6 +18,8 @@ export function useEvalStream() {
       suites: string[],
       sampleSize: number,
       seed: number,
+      useFullDataset: boolean,
+      suitesOnly = false,
       options?: {
         combinedSampleSize?: number | null;
         shuffleCases?: boolean;
@@ -39,8 +41,10 @@ export function useEvalStream() {
           suites,
           sampleSize,
           seed,
-          options,
-          controller.signal
+          useFullDataset,
+          controller.signal,
+          suitesOnly,
+          options
         );
         if (!res.ok || !res.body) throw new Error("SSE stream failed");
 

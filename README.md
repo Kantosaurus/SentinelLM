@@ -44,4 +44,3 @@ Notes:
 
 - The backend container will download the Qwen model weights on first run into the `huggingface-cache` volume.
 - `./checkpoints` is mounted into the backend container at `/app/checkpoints` so adapters/checkpoints can be layered on top via `SENTINELLM_ADAPTER_PATH`.
-

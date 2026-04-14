@@ -30,13 +30,15 @@ export function startEvalStream(
   suites: string[],
   sampleSize: number,
   seed: number,
+  useFullDataset: boolean,
+  signal?: AbortSignal,
+  suitesOnly?: boolean,
   options?: {
     combinedSampleSize?: number | null;
     shuffleCases?: boolean;
     perturbPrompts?: boolean;
     perturbProb?: number;
-  },
-  signal?: AbortSignal
+  }
 ): Promise<Response> {
   return fetch(`${API_BASE}/eval/start`, {
     method: "POST",
@@ -49,6 +51,8 @@ export function startEvalStream(
       shuffle_cases: options?.shuffleCases ?? true,
       perturb_prompts: options?.perturbPrompts ?? false,
       perturb_prob: options?.perturbProb ?? 0.15,
+      use_full_dataset: useFullDataset,
+      suites_only: suitesOnly ?? false,
     }),
     signal,
   });

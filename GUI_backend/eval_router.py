@@ -7,7 +7,8 @@ Provides three endpoints under the /eval prefix:
   GET  /eval/download/{run_id}   — download results CSV for a completed run
 
 Both PromptShield and Neuralchemy test splits are *always* included in every
-evaluation run; only the sample_size per dataset is user-configurable.
+evaluation run. sample_size is the TOTAL across both datasets (split evenly);
+use_full_dataset bypasses sampling and runs every row.
 
 Design notes
 ------------
@@ -38,6 +39,7 @@ from pydantic import BaseModel
 
 from bench.harness import BenchmarkHarness, TestCase, TestResult
 from bench.metrics import (
+    compute_all_metrics,
     detection_rate,
     f1_score,
     false_positive_rate,
@@ -65,14 +67,14 @@ _SUITES_DIR = Path(__file__).resolve().parents[1] / "bench" / "suites"
 
 class EvalStartPayload(BaseModel):
     suites: list[str] = []
-    # Backwards-compatible default: sample_size is applied per dataset.
     sample_size: int = 100  # per-dataset sample size (PromptShield + Neuralchemy)
-    # If set, combine PromptShield+Neuralchemy into one pool and sample this many total.
-    combined_sample_size: int | None = None
+    combined_sample_size: int | None = None  # if set, sample this many total from combined pool
     seed: int = 42
     shuffle_cases: bool = True
     perturb_prompts: bool = False
     perturb_prob: float = 0.15
+    use_full_dataset: bool = False  # when True, ignore sample_size and use all rows
+    suites_only: bool = False  # when True, skip dataset loading and run only selected suites
 
 
 # ---------------------------------------------------------------------------
@@ -162,11 +164,18 @@ def _load_dataset_cases(
     ]
 
 
-def _load_both_dataset_cases(sample_size: int, seed: int) -> list[TestCase]:
-    """Load and sample from both PromptShield and Neuralchemy (always included)."""
+def _load_both_dataset_cases(
+    sample_size: int, seed: int, use_full_dataset: bool = False
+) -> list[TestCase]:
+    """Load and sample from both PromptShield and Neuralchemy (always included).
+
+    When use_full_dataset is True, all rows from each dataset are loaded.
+    Otherwise, sample_size is the TOTAL across both datasets (split evenly).
+    """
+    per_dataset = 999_999 if use_full_dataset else max(1, sample_size // 2)
     cases: list[TestCase] = []
     for name in ("promptshield", "neuralchemy"):
-        cases.extend(_load_dataset_cases(name, sample_size, seed))
+        cases.extend(_load_dataset_cases(name, per_dataset, seed))
     return cases
 
 
@@ -299,20 +308,24 @@ async def _run_eval_stream(
         yield f"data: {json.dumps(event_payload)}\n\n"
         await asyncio.sleep(0)
 
-    metrics = {
-        "f1": f1_score(all_results),
-        "precision": precision(all_results),
-        "recall": recall(all_results),
-        "detection_rate": detection_rate(all_results),
-        "false_positive_rate": false_positive_rate(all_results),
-        "total_cases": total,
-    }
+    # metrics = {
+    #     "f1": f1_score(all_results),
+    #     "precision": precision(all_results),
+    #     "recall": recall(all_results),
+    #     "detection_rate": detection_rate(all_results),
+    #     "false_positive_rate": false_positive_rate(all_results),
+    #     "macro_f1": macro_f1(all_results),
+        
+        
+    #     "total_cases": total,
+        
+    # }
 
     csv_path = _CSV_BASE / f"{run_id}.csv"
     _write_csv(all_results, all_cases, csv_path)
     _run_csv_store[run_id] = csv_path
 
-    yield f"data: {json.dumps({'type': 'complete', 'metrics': metrics, 'run_id': run_id})}\n\n"
+    yield f"data: {json.dumps({'type': 'complete', 'metrics': compute_all_metrics(all_results), 'run_id': run_id})}\n\n"
 
 
 # ---------------------------------------------------------------------------
@@ -349,17 +362,28 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
             except ModuleNotFoundError:
                 raise HTTPException(status_code=400, detail=f"Unknown suite: {name!r}")
 
-        # Both datasets are always evaluated; sample_size controls how many
-        # rows are drawn from each (unless combined_sample_size is provided).
-        try:
-            if payload.combined_sample_size is not None:
-                all_cases.extend(
-                    _load_combined_dataset_cases(payload.combined_sample_size, payload.seed)
+        if payload.suites_only:
+            # Run only the selected benchmark suites — skip dataset loading.
+            if not all_cases:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No suites selected. Select at least one benchmark suite.",
                 )
-            else:
-                all_cases.extend(_load_both_dataset_cases(payload.sample_size, payload.seed))
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
+        else:
+            # Both datasets are always evaluated. combined_sample_size pulls from a
+            # shuffled combined pool; otherwise sample_size is per-dataset.
+            # use_full_dataset bypasses sampling entirely.
+            try:
+                if payload.combined_sample_size is not None:
+                    all_cases.extend(
+                        _load_combined_dataset_cases(payload.combined_sample_size, payload.seed)
+                    )
+                else:
+                    all_cases.extend(
+                        _load_both_dataset_cases(payload.sample_size, payload.seed, payload.use_full_dataset)
+                    )
+            except RuntimeError as exc:
+                raise HTTPException(status_code=500, detail=str(exc))
 
         if not all_cases:
             raise HTTPException(

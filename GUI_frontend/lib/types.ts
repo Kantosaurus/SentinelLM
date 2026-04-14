@@ -48,13 +48,33 @@ export interface ChatMessage {
   result?: AnalysisResult;
 }
 
-export interface EvalMetrics {
-  f1: number;
+export interface CategoryMetrics {
+  tp: number;
+  fp: number;
+  fn: number;
   precision: number;
   recall: number;
+  f1: number;
+}
+
+export interface EvalMetrics {
   detection_rate: number;
   false_positive_rate: number;
+  precision: number;
+  recall: number;
+  f1_score: number;
+  macro_f1: number;
+  weighted_f1: number;
+  taxonomy_accuracy_top1: number;
+  taxonomy_accuracy_top3: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  latency_p99_ms: number;
+  latency_mean_ms: number;
+  invariant_compliance_rate: number;
   total_cases: number;
+  correct_verdicts: number;
+  per_category: Record<string, CategoryMetrics>;
 }
 
 export interface EvalProgress {

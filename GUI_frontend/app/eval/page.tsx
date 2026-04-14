@@ -22,6 +22,7 @@ export default function EvalPage() {
   const [perturbPrompts, setPerturbPrompts] = useState(false);
   const [perturbProb, setPerturbProb] = useState(0.15);
   const [seed, setSeed] = useState(42);
+  const [useFullDataset, setUseFullDataset] = useState(false);
 
   const { status, done, total, metrics, runId, start } = useEvalStream();
 
@@ -41,7 +42,17 @@ export default function EvalPage() {
   }, []);
 
   const handleStart = () => {
-    start(Array.from(selected), sampleSize, seed, {
+    start(Array.from(selected), sampleSize, seed, useFullDataset, false, {
+      combinedSampleSize,
+      shuffleCases,
+      perturbPrompts,
+      perturbProb,
+    });
+  };
+
+  const handleStartSuites = () => {
+    if (selected.size === 0) return;
+    start(Array.from(selected), sampleSize, seed, useFullDataset, true, {
       combinedSampleSize,
       shuffleCases,
       perturbPrompts,
@@ -92,8 +103,12 @@ export default function EvalPage() {
                 setPerturbProb={setPerturbProb}
                 seed={seed}
                 setSeed={setSeed}
+                useFullDataset={useFullDataset}
+                setUseFullDataset={setUseFullDataset}
                 onStart={handleStart}
-                disabled={false}
+                onStartSuites={handleStartSuites}
+                disableStart={false}
+                disableStartSuites={selected.size === 0}
               />
             </StaggerItem>
           </StaggerContainer>
