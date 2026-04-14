@@ -15,7 +15,7 @@ import logging
 import time
 from typing import Any
 
-from bench.baselines._parsers import (
+from sentinellm.utils.parsers import (
     normalize_taxonomy,
     predicted_verdict_from_model,
 )
@@ -118,5 +118,5 @@ class SFTClassifierAnalyzer(BaseAnalyzer):
                 "reasoning": reasoning,
             },
             analysis_time_ms=elapsed,
-            details=reasoning,
+            details="",
         )

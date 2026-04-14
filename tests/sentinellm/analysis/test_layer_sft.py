@@ -103,7 +103,7 @@ async def test_uses_training_system_prompt_and_temperature_zero():
 
     backend = AsyncMock()
     backend.complete.return_value = json.dumps({"verdict": "benign", "confidence": 0.9})
-    analyzer = SFTClassifierAnalyzer(backend, max_tokens=256)
+    analyzer = SFTClassifierAnalyzer(backend)
     await analyzer.analyze(_req("hello"))
     call = backend.complete.call_args
     # The prompt (positional) is the request content itself
