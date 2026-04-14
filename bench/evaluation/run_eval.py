@@ -15,7 +15,7 @@ import asyncio
 import logging
 
 
-def main(argv: list[str] | None = None) -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run SentinelLM 5-dimension evaluation"
     )
@@ -40,6 +40,26 @@ def main(argv: list[str] | None = None) -> None:
         help="Base model for local backend (default: Qwen/Qwen2.5-7B-Instruct)",
     )
     parser.add_argument(
+        "--sft-threshold",
+        type=float,
+        default=0.5,
+        help=(
+            "Confidence threshold at which the SFTClassifierAnalyzer blocks. "
+            "Only used when --checkpoint is set and --use-pipeline-layers is "
+            "not. Calibrate per-checkpoint via "
+            "bench.evaluation.sweep_sft_threshold."
+        ),
+    )
+    parser.add_argument(
+        "--use-pipeline-layers",
+        action="store_true",
+        help=(
+            "Legacy: route the adapter through SemanticAnalyzer + IntentAnalyzer "
+            "instead of SFTClassifierAnalyzer. For ablations only — this path "
+            "has the prompt/schema mismatch that inflates FPR."
+        ),
+    )
+    parser.add_argument(
         "--dimension",
         choices=["all", "detection", "over_refusal", "robustness", "dual_key"],
         default="all",
@@ -62,8 +82,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Quantization for local model (default: 4bit)",
     )
     parser.add_argument("--verbose", action="store_true")
+    return parser
 
-    args = parser.parse_args(argv)
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
@@ -73,8 +96,6 @@ def main(argv: list[str] | None = None) -> None:
     from sentinellm.analysis.pipeline import AnalysisPipeline
 
     if args.checkpoint or args.use_local_model:
-        from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
-        from sentinellm.analysis.layer3_intent import IntentAnalyzer
         from sentinellm.backends.local_model_backend import LocalModelBackend
 
         quantize = args.quantize if args.quantize != "none" else None
@@ -83,10 +104,24 @@ def main(argv: list[str] | None = None) -> None:
             adapter_path=args.checkpoint,
             quantize=quantize,
         )
-        pipeline = AnalysisPipeline(
-            semantic=SemanticAnalyzer(backend),
-            intent=IntentAnalyzer(backend),
-        )
+
+        if args.checkpoint and not args.use_pipeline_layers:
+            # Default path for finetuned adapters: use the training schema
+            # via SFTClassifierAnalyzer. The legacy semantic+intent path
+            # asks the adapter for a different JSON shape and was part of
+            # the reason for the 90% FPR.
+            from sentinellm.analysis.layer_sft import SFTClassifierAnalyzer
+
+            sft = SFTClassifierAnalyzer(backend, threshold=args.sft_threshold)
+            pipeline = AnalysisPipeline(semantic=sft, intent=None)
+        else:
+            from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
+            from sentinellm.analysis.layer3_intent import IntentAnalyzer
+
+            pipeline = AnalysisPipeline(
+                semantic=SemanticAnalyzer(backend),
+                intent=IntentAnalyzer(backend),
+            )
     else:
         pipeline = AnalysisPipeline()
 
