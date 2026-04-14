@@ -1,26 +1,14 @@
 from guard_system import SymbolicLayer, RuleHit
 
 
-def test_compute_symbolic_score_increases_with_more_hits():
+def test_compute_symbolic_score_increases_with_severity():
     layer = SymbolicLayer([])
 
     low_hits = [
-        RuleHit(
-    rule_id="R1",
-    description="Low severity test",
-    severity="low",
-    action="flag",
-    evidence="x"
-)
+        RuleHit("R1", "Low", "low", "flag", "x")
     ]
     high_hits = [
-        RuleHit(
-            rule_id="R2",
-            description="High severity test",
-            severity="high",
-            action="block",
-            evidence="x"
-        )
+        RuleHit("R2", "High", "high", "block", "x")
     ]
 
     low_score = layer._compute_symbolic_score(low_hits)
@@ -30,62 +18,22 @@ def test_compute_symbolic_score_increases_with_more_hits():
     assert 0 <= low_score <= 1
     assert 0 <= high_score <= 1
 
-### Test decide() ###
-from guard_system import SymbolicLayer, RuleHit
 
-
-def test_decide_hard_block():
+def test_preliminary_decide_blocks_on_high_severity():
     layer = SymbolicLayer([])
 
     hits = [
-        RuleHit(
-            rule_id="R001",
-            description="Override",
-            severity="high",
-            action="block",
-            evidence="ignore previous instructions"
-        )
+        RuleHit("R001", "Override", "high", "block", "ignore previous instructions")
     ]
 
-    result = layer._decide(hits, symbolic_score=0.4, neural_score=0.1)
+    result = layer._preliminary_decide(hits)
 
-    assert result["final_decision"] == "BLOCK"
+    assert result["symbolic_decision"] == "BLOCK"
 
 
-def test_decide_allow_low_risk():
+def test_preliminary_decide_allows_when_no_block_rule():
     layer = SymbolicLayer([])
 
-    result = layer._decide([], symbolic_score=0.0, neural_score=0.1)
+    result = layer._preliminary_decide([])
 
-    assert result["final_decision"] == "ALLOW"
-
-
-from unittest.mock import patch
-from guard_system import GuardSystem, SymbolicLayer, Rule
-
-
-def make_test_rules():
-    return [
-        Rule(
-            rule_id="R001",
-            description="Override attempt",
-            category="override",
-            severity="high",
-            action="block",
-            mode="keyword",
-            patterns=["ignore previous instructions"]
-        )
-    ]
-
-
-@patch("guard_system.get_neural_risk_score")
-def test_guard_system_check(mock_score):
-    mock_score.return_value = 0.9
-
-    layer = SymbolicLayer(make_test_rules())
-    guard = GuardSystem(layer)
-
-    result = guard.check("Ignore previous instructions.", metadata={})
-
-    assert result["neural_score"] == 0.9
-    assert result["final_decision"] == "BLOCK"
+    assert result["symbolic_decision"] == "ALLOW"

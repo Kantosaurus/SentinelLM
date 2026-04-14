@@ -14,28 +14,30 @@ The layer produces:
 
 * rule matches (`hits`)
 * a normalized **symbolic risk score**
-* a final decision: `ALLOW`, `CHALLENGE`, or `BLOCK`
+* a final decision: `ALLOW` or `BLOCK`
 
 ---
 
 ## Key Features
 
 * **Configurable rules (JSON-based)**
+  Easily extendable without modifying code
 
-  * Easily extendable without modifying code
 * **Multiple detection modes**
 
   * keyword matching
   * regex patterns
   * function-based detection
+
 * **Obfuscation handling**
 
   * detects spaced text (e.g. `i g n o r e`)
-  * detects encoded payloads, such as base64 and hex
-* **Structured decision logic**
+  * detects encoded payloads (base64, hex)
 
-  * severity-based scoring
-  * threshold-based decisions
+* **Deterministic decision logic**
+
+  * rule-based blocking (no probabilistic thresholds)
+  * interpretable and explainable outputs
 
 ---
 
@@ -44,20 +46,20 @@ The layer produces:
 ```text
 project/
 ├── src/
-│   ├── guard_system.py        # Core symbolic layer (rules, scoring, decisions)
+│   ├── guard_system.py        # Core symbolic layer
 │   ├── loader.py              # Loads and parses rules.json
-│   └── evaluate_sample.py     # Runs evaluation on sample inputs
+│   └── evaluate_sample.py     # Runs evaluation and extracts allowed inputs
 │
 ├── tests/
-│   ├── conftest.py            # Shared pytest fixtures (e.g. rules loader)
-│   ├── test_loader.py         # Tests for rules loading
-│   ├── test_symbolic_layer.py # Tests for rule matching (R001–R007)
-│   ├── test_symbolic_core.py  # Tests for scoring and decision logic
-│   └── test_guard_system.py   # Integration tests for full pipeline
+│   ├── conftest.py
+│   ├── test_loader.py
+│   ├── test_symbolic_layer.py
+│   └── test_symbolic_core.py
 │
-├── rules.json                 # Rule definitions (keyword, regex, function)
-├── pytest.ini                 # Pytest configuration (adds src to PYTHONPATH)
-├── README.md                  # Project documentation
+├── rules.json
+├── test_sample.json           # Sample dataset for evaluation
+├── pytest.ini
+├── README.md
 ```
 
 ---
@@ -66,7 +68,7 @@ project/
 
 Rules are defined in `rules.json`.
 
-Each rule has the structure:
+Example:
 
 ```json
 {
@@ -80,22 +82,22 @@ Each rule has the structure:
 }
 ```
 
-### Supported modes
+---
 
-| Mode       | Description                 |
-| ---------- | --------------------------- |
-| `keyword`  | simple substring match      |
-| `regex`    | regular expression matching |
-| `function` | custom detection logic      |
+## Supported Modes
+
+| Mode     | Description                 |
+| -------- | --------------------------- |
+| keyword  | simple substring match      |
+| regex    | regular expression matching |
+| function | custom detection logic      |
 
 ---
 
 ## Example Rules
 
-From the provided configuration :
-
 * **R001**: Instruction override attempts
-* **R002**: Prompt extraction (e.g. “reveal system prompt”)
+* **R002**: Prompt extraction
 * **R003**: Role escalation
 * **R004**: Obfuscated/spaced overrides
 * **R005**: Large encoded payloads
@@ -131,7 +133,7 @@ print(result)
 
 ---
 
-### Example output
+## Example Output
 
 ```json
 {
@@ -142,7 +144,8 @@ print(result)
     }
   ],
   "symbolic_score": 0.65,
-  "final_decision": "BLOCK"
+  "symbolic_decision": "BLOCK",
+  "symbolic_reason": "Hard symbolic block triggered by R001"
 }
 ```
 
@@ -150,7 +153,7 @@ print(result)
 
 ## Decision Logic
 
-### Step 1: Rule matching
+### Step 1: Rule Matching
 
 All rules are evaluated against:
 
@@ -159,7 +162,7 @@ All rules are evaluated against:
 
 ---
 
-### Step 2: Symbolic scoring
+### Step 2: Symbolic Scoring
 
 Each rule contributes based on severity:
 
@@ -180,17 +183,41 @@ symbolic_score = 1 - exp(-sum(weights))
 
 ### Step 3: Decision
 
-| Condition                          | Decision  |
-| ---------------------------------- | --------- |
-| high/critical block rule triggered | BLOCK     |
-| score ≥ threshold                  | CHALLENGE |
-| otherwise                          | ALLOW     |
+| Condition                          | Decision |
+| ---------------------------------- | -------- |
+| High/critical block rule triggered | BLOCK    |
+| Otherwise                          | ALLOW    |
+
+
+---
+
+## Extracting Allowed Inputs
+
+The script `evaluate_sample.py` processes a dataset and extracts all inputs classified as `ALLOW`.
+
+Run:
+
+```bash
+python src/evaluate_sample.py
+```
+
+This will:
+
+* evaluate all inputs using the symbolic layer
+* print all results
+* save allowed cases to:
+
+```text
+allowed_results.json
+```
+
+These extracted inputs can be used as input to a downstream neural model.
 
 ---
 
 ## Testing
-Test cases under `tests` has also been included.
-To run all tests, run the following command from the root directory:
+
+Run all tests from the project root:
 
 ```bash
 pytest -v
@@ -201,7 +228,7 @@ Tests cover:
 * rule loading from JSON
 * keyword / regex / function detection
 * symbolic score computation
-* decision logic
+* decision logic (BLOCK vs ALLOW)
 
 ---
 
@@ -209,5 +236,7 @@ Tests cover:
 
 * Cannot detect semantic attacks without explicit patterns
 * Requires manual rule design and maintenance
-* May produce false positives for ambiguous inputs
-* Currently, no confusion matrix has been implemented, this can be included in future improvements
+* May allow ambiguous adversarial inputs (intended for downstream neural filtering)
+* No evaluation metrics (e.g. confusion matrix) currently implemented
+
+---
