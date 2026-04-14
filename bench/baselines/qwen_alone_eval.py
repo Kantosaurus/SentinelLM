@@ -29,7 +29,6 @@ import os
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any
 
 # Allow running both as:
 #   - python3 -m bench.baselines.qwen_alone_eval ...
@@ -293,7 +292,7 @@ async def main_async(args: argparse.Namespace) -> None:
     quantize = args.quantize if args.quantize != "none" else None
     backend = LocalModelBackend(
         model_name=args.base_model,
-        adapter_path=None,
+        adapter_path=args.adapter_path,
         quantize=quantize,
         device=args.device,
         max_new_tokens=max(64, args.max_tokens),
@@ -436,6 +435,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--base-model",
         default="Qwen/Qwen2.5-7B-Instruct",
         help="HF model id (default: Qwen/Qwen2.5-7B-Instruct)",
+    )
+    p.add_argument(
+        "--adapter-path",
+        default=None,
+        help="Optional path to a LoRA adapter to load on top of --base-model.",
     )
     p.add_argument(
         "--seed",
