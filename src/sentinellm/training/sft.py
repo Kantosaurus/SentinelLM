@@ -62,6 +62,7 @@ class SFTConfig:
     lr_scheduler_type: str = "cosine"
     eval_steps: int = 500
     early_stopping_patience: int = 5
+    use_class_weighting: bool = False
     bf16: bool = True
     gradient_checkpointing: bool = True
     # Deprecated/unused: kept for backwards compatibility with kfold.py.
@@ -122,6 +123,24 @@ def _resolve_distinct_pad_token(tokenizer: Any) -> bool:
             "never learn to stop. Check your tokenizer configuration."
         )
     return added_new
+
+
+def compute_inverse_frequency_weights(labels: list[int]) -> list[float]:
+    """Per-sample sampling weights ~ 1 / freq(label).
+
+    Consumed by a ``WeightedRandomSampler`` so the minority class gets
+    oversampled each epoch without changing the dataset on disk. Balanced
+    labels produce equal weights; a 4:1 imbalance produces weights ~4x
+    for the minority class.
+    """
+    from collections import Counter
+
+    if not labels:
+        return []
+    counts = Counter(labels)
+    total = len(labels)
+    num_classes = max(1, len(counts))
+    return [total / (num_classes * counts[lbl]) for lbl in labels]
 
 
 # ---------------------------------------------------------------------------
@@ -422,6 +441,31 @@ class SentinelSFTTrainer:
         training_args_kwargs = self._build_training_args_kwargs(eval_dataset)
         training_args = TRLSFTConfig(**training_args_kwargs)
 
+        sampler = None
+        if cfg.use_class_weighting:
+            label_col = None
+            if hasattr(dataset, "column_names") and "label" in dataset.column_names:
+                label_col = list(dataset["label"])
+            if not label_col:
+                logger.warning(
+                    "use_class_weighting=True but dataset has no 'label' "
+                    "column; weighting disabled for this run."
+                )
+            else:
+                import torch as _torch
+                from torch.utils.data import WeightedRandomSampler
+
+                weights = compute_inverse_frequency_weights(label_col)
+                sampler = WeightedRandomSampler(
+                    weights=_torch.tensor(weights, dtype=_torch.double),
+                    num_samples=len(weights),
+                    replacement=True,
+                )
+                logger.info(
+                    "Class weighting enabled: %d samples, %d distinct labels",
+                    len(weights), len(set(label_col)),
+                )
+
         callbacks = []
 
         # JSONL metrics logger — captures every log/eval entry for plotting
@@ -439,7 +483,18 @@ class SentinelSFTTrainer:
                 )
             )
 
-        trainer = SFTTrainer(
+        if sampler is not None:
+            _sampler = sampler
+
+            class _WeightedSFTTrainer(SFTTrainer):  # type: ignore[misc, valid-type]
+                def _get_train_sampler(self, *_args, **_kwargs):  # type: ignore[override]
+                    return _sampler
+
+            trainer_cls = _WeightedSFTTrainer
+        else:
+            trainer_cls = SFTTrainer
+
+        trainer = trainer_cls(
             model=self.model,
             args=training_args,
             train_dataset=dataset,
