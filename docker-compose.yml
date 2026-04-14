@@ -12,6 +12,12 @@ services:
       - SENTINELLM_MODEL_NAME=Qwen/Qwen2.5-7B-Instruct
       - SENTINELLM_ADAPTER_PATH=/app/checkpoints/sentinellm-qwen-sft
       - SENTINELLM_QUANTIZE=4bit
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
     deploy:
       resources:
         reservations:
@@ -25,9 +31,10 @@ services:
       context: .
       dockerfile: docker/Dockerfile.frontend
     ports:
-      - "5173:5173"
+      - "3000:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   huggingface-cache:
