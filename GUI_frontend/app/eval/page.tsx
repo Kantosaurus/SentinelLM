@@ -39,6 +39,11 @@ export default function EvalPage() {
     start(Array.from(selected), sampleSize, seed, useFullDataset);
   };
 
+  const handleStartSuites = () => {
+    if (selected.size === 0) return;
+    start(Array.from(selected), sampleSize, seed, useFullDataset, true);
+  };
+
   return (
     <ScrollArea className="h-full">
       <div className="mx-auto max-w-5xl px-6 py-8 md:px-12">
@@ -77,7 +82,9 @@ export default function EvalPage() {
                 useFullDataset={useFullDataset}
                 setUseFullDataset={setUseFullDataset}
                 onStart={handleStart}
-                disabled={false}
+                onStartSuites={handleStartSuites}
+                disableStart={false}
+                disableStartSuites={selected.size === 0}
               />
             </StaggerItem>
           </StaggerContainer>

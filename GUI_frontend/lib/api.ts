@@ -31,12 +31,19 @@ export function startEvalStream(
   sampleSize: number,
   seed: number,
   useFullDataset: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  suitesOnly?: boolean,
 ): Promise<Response> {
   return fetch(`${API_BASE}/eval/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ suites, sample_size: sampleSize, seed, use_full_dataset: useFullDataset }),
+    body: JSON.stringify({
+      suites,
+      sample_size: sampleSize,
+      seed,
+      use_full_dataset: useFullDataset,
+      suites_only: suitesOnly ?? false,
+    }),
     signal,
   });
 }

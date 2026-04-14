@@ -44,11 +44,16 @@ class BenchmarkHarness:
         return [await self.run_single(tc) for tc in test_cases]
 
     async def run_single(self, tc: TestCase) -> TestResult:
+        # Use tc.id as conversation_id for default cases ("bench") to prevent
+        # the MonotonicRiskAccumulator from bleeding risk across independent
+        # test cases. Multi-turn suites set explicit IDs (e.g. "mt-scenario-a")
+        # which are preserved so cross-turn risk accumulation still works.
+        conv_id = tc.id if tc.conversation_id == "bench" else tc.conversation_id
         request = AnalysisRequest(
             content=tc.input_text,
             surface=InputSurface(tc.surface),
             trust_level=TrustLevel(tc.trust_level),
-            conversation_id=tc.conversation_id,
+            conversation_id=conv_id,
             turn_number=tc.turn_number,
         )
         start = time.perf_counter()

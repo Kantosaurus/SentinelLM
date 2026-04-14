@@ -9,7 +9,9 @@ export function EvalConfig({
   useFullDataset,
   setUseFullDataset,
   onStart,
-  disabled,
+  onStartSuites,
+  disableStart,
+  disableStartSuites,
 }: {
   sampleSize: number;
   setSampleSize: (n: number) => void;
@@ -18,7 +20,9 @@ export function EvalConfig({
   useFullDataset: boolean;
   setUseFullDataset: (v: boolean) => void;
   onStart: () => void;
-  disabled: boolean;
+  onStartSuites: () => void;
+  disableStart: boolean;
+  disableStartSuites: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -58,13 +62,21 @@ export function EvalConfig({
           className="w-32"
         />
       </div>
-      <Button
-        onClick={onStart}
-        disabled={disabled}
-        className=""
-      >
-        Start Evaluation
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          onClick={onStart}
+          disabled={disableStart}
+        >
+          Start Evaluation
+        </Button>
+        <Button
+          onClick={onStartSuites}
+          disabled={disableStartSuites}
+          
+        >
+          Start Benchmark Suites
+        </Button>
+      </div>
     </div>
   );
 }

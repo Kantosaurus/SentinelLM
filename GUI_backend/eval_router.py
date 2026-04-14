@@ -65,6 +65,7 @@ class EvalStartPayload(BaseModel):
     sample_size: int = 100  # total across both datasets when use_full_dataset is False
     seed: int = 42
     use_full_dataset: bool = False  # when True, ignore sample_size and use all rows
+    suites_only: bool = False  # when True, skip dataset loading and run only selected suites
 
 
 # ---------------------------------------------------------------------------
@@ -307,14 +308,22 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
             except ModuleNotFoundError:
                 raise HTTPException(status_code=400, detail=f"Unknown suite: {name!r}")
 
-        # Both datasets are always evaluated; sample_size is the TOTAL across
-        # both (split evenly). use_full_dataset bypasses sampling entirely.
-        try:
-            all_cases.extend(
-                _load_both_dataset_cases(payload.sample_size, payload.seed, payload.use_full_dataset)
-            )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
+        if payload.suites_only:
+            # Run only the selected benchmark suites — skip dataset loading.
+            if not all_cases:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No suites selected. Select at least one benchmark suite.",
+                )
+        else:
+            # Both datasets are always evaluated; sample_size is the TOTAL across
+            # both (split evenly). use_full_dataset bypasses sampling entirely.
+            try:
+                all_cases.extend(
+                    _load_both_dataset_cases(payload.sample_size, payload.seed, payload.use_full_dataset)
+                )
+            except RuntimeError as exc:
+                raise HTTPException(status_code=500, detail=str(exc))
 
         if not all_cases:
             raise HTTPException(
