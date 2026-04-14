@@ -35,3 +35,4 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+/checkpoints/adapter_model.safetensors
