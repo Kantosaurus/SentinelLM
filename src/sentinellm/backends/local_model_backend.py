@@ -6,6 +6,7 @@ LoRA adapter loading and 4-bit/8-bit quantization via bitsandbytes.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -180,8 +181,11 @@ class LocalModelBackend(LLMBackend):
             gen_kwargs["do_sample"] = True
             gen_kwargs["temperature"] = temperature
 
-        with torch.no_grad():
-            output_ids = self.model.generate(**inputs, **gen_kwargs)
+        def _generate() -> Any:
+            with torch.no_grad():
+                return self.model.generate(**inputs, **gen_kwargs)
+
+        output_ids = await asyncio.to_thread(_generate)
 
         # Decode only the new tokens (strip the input)
         new_tokens = output_ids[0, inputs["input_ids"].shape[1] :]

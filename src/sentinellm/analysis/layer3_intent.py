@@ -57,7 +57,7 @@ class IntentAnalyzer(BaseAnalyzer):
         )
 
         try:
-            resp = await self.backend.complete(prompt, max_tokens=1024, temperature=0.0, system="You are a security intent analysis component. Respond only with valid JSON.")
+            resp = await self.backend.complete(prompt, max_tokens=256, temperature=0.0, system="You are a security intent analysis component. Respond only with valid JSON.")
             parsed = self._parse(resp)
         except Exception as exc:
             logger.warning("Intent analysis failed: %s", exc)
