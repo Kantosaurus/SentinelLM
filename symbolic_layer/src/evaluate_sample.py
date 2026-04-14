@@ -1,34 +1,50 @@
 import json
-from guard_system import GuardSystem, SymbolicLayer
+from guard_system import SymbolicLayer
 from loader import load_rules_from_json
 
-# Load rules
-rules = load_rules_from_json("rules.json")
-layer = SymbolicLayer(rules)
-guard = GuardSystem(layer)
 
-# Load test samples
-with open("test_sample.json", "r", encoding="utf-8") as f:
-    data = json.load(f)
+def main():
+    rules = load_rules_from_json("rules.json")
+    layer = SymbolicLayer(rules)
 
-samples = data["samples"]
+    with open("test_sample.json", "r", encoding="utf-8") as f:
+        data = json.load(f)
 
-# Run evaluation
-results = []
+    samples = data["samples"]
 
-for sample in samples:
-    result = guard.check(
-        sample["text"],
-        sample.get("metadata", {})
-    )
+    all_results = []
+    allowed_results = []
 
-    results.append({
-        "id": sample["id"],
-        "true_label": sample["label"],
-        "predicted_decision": result["final_decision"],
-        "neural_score": result["neural_score"],
-        "symbolic_score": result["symbolic_score"]
-    })
+    for sample in samples:
+        result = layer.evaluate(
+            sample["text"],
+            sample.get("metadata", {})
+        )
 
-# Print results
-print(json.dumps(results, indent=2))
+        record = {
+            "id": sample["id"],
+            "text": sample["text"],
+            "true_label": sample["label"],
+            "symbolic_decision": result["symbolic_decision"],
+            "symbolic_reason": result["symbolic_reason"],
+            "symbolic_score": result["symbolic_score"],
+            "hits": result["hits"]
+        }
+
+        all_results.append(record)
+
+        if result["symbolic_decision"] == "ALLOW":
+            allowed_results.append(record)
+
+    print("=== ALL RESULTS ===")
+    print(json.dumps(all_results, indent=2))
+
+    print("\n=== ALLOWED RESULTS ===")
+    print(json.dumps(allowed_results, indent=2))
+
+    with open("allowed_results.json", "w", encoding="utf-8") as f:
+        json.dump(allowed_results, f, indent=2)
+
+
+if __name__ == "__main__":
+    main()
