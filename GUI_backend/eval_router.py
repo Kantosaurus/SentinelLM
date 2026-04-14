@@ -7,7 +7,8 @@ Provides three endpoints under the /eval prefix:
   GET  /eval/download/{run_id}   — download results CSV for a completed run
 
 Both PromptShield and Neuralchemy test splits are *always* included in every
-evaluation run; only the sample_size per dataset is user-configurable.
+evaluation run. sample_size is the TOTAL across both datasets (split evenly);
+use_full_dataset bypasses sampling and runs every row.
 
 Design notes
 ------------
@@ -38,11 +39,7 @@ from pydantic import BaseModel
 
 from bench.harness import BenchmarkHarness, TestCase, TestResult
 from bench.metrics import (
-    detection_rate,
-    f1_score,
-    false_positive_rate,
-    precision,
-    recall,
+    compute_all_metrics,
 )
 from sentinellm.analysis.pipeline import AnalysisPipeline
 
@@ -65,8 +62,9 @@ _SUITES_DIR = Path(__file__).resolve().parents[1] / "bench" / "suites"
 
 class EvalStartPayload(BaseModel):
     suites: list[str] = []
-    sample_size: int = 100  # applied independently to each dataset
+    sample_size: int = 100  # total across both datasets when use_full_dataset is False
     seed: int = 42
+    use_full_dataset: bool = False  # when True, ignore sample_size and use all rows
 
 
 # ---------------------------------------------------------------------------
@@ -156,11 +154,18 @@ def _load_dataset_cases(
     ]
 
 
-def _load_both_dataset_cases(sample_size: int, seed: int) -> list[TestCase]:
-    """Load and sample from both PromptShield and Neuralchemy (always included)."""
+def _load_both_dataset_cases(
+    sample_size: int, seed: int, use_full_dataset: bool = False
+) -> list[TestCase]:
+    """Load and sample from both PromptShield and Neuralchemy (always included).
+
+    When use_full_dataset is True, all rows from each dataset are loaded.
+    Otherwise, sample_size is the TOTAL across both datasets (split evenly).
+    """
+    per_dataset = 999_999 if use_full_dataset else max(1, sample_size // 2)
     cases: list[TestCase] = []
     for name in ("promptshield", "neuralchemy"):
-        cases.extend(_load_dataset_cases(name, sample_size, seed))
+        cases.extend(_load_dataset_cases(name, per_dataset, seed))
     return cases
 
 
@@ -248,20 +253,24 @@ async def _run_eval_stream(
         )
         await asyncio.sleep(0)
 
-    metrics = {
-        "f1": f1_score(all_results),
-        "precision": precision(all_results),
-        "recall": recall(all_results),
-        "detection_rate": detection_rate(all_results),
-        "false_positive_rate": false_positive_rate(all_results),
-        "total_cases": total,
-    }
+    # metrics = {
+    #     "f1": f1_score(all_results),
+    #     "precision": precision(all_results),
+    #     "recall": recall(all_results),
+    #     "detection_rate": detection_rate(all_results),
+    #     "false_positive_rate": false_positive_rate(all_results),
+    #     "macro_f1": macro_f1(all_results),
+        
+        
+    #     "total_cases": total,
+        
+    # }
 
     csv_path = _CSV_BASE / f"{run_id}.csv"
     _write_csv(all_results, all_cases, csv_path)
     _run_csv_store[run_id] = csv_path
 
-    yield f"data: {json.dumps({'type': 'complete', 'metrics': metrics, 'run_id': run_id})}\n\n"
+    yield f"data: {json.dumps({'type': 'complete', 'metrics': compute_all_metrics(all_results), 'run_id': run_id})}\n\n"
 
 
 # ---------------------------------------------------------------------------
@@ -298,10 +307,12 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
             except ModuleNotFoundError:
                 raise HTTPException(status_code=400, detail=f"Unknown suite: {name!r}")
 
-        # Both datasets are always evaluated; sample_size controls how many
-        # rows are drawn from each.
+        # Both datasets are always evaluated; sample_size is the TOTAL across
+        # both (split evenly). use_full_dataset bypasses sampling entirely.
         try:
-            all_cases.extend(_load_both_dataset_cases(payload.sample_size, payload.seed))
+            all_cases.extend(
+                _load_both_dataset_cases(payload.sample_size, payload.seed, payload.use_full_dataset)
+            )
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc))
 

@@ -16,6 +16,7 @@ export default function EvalPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sampleSize, setSampleSize] = useState(100);
   const [seed, setSeed] = useState(42);
+  const [useFullDataset, setUseFullDataset] = useState(false);
 
   const { status, done, total, metrics, runId, start } = useEvalStream();
 
@@ -35,7 +36,7 @@ export default function EvalPage() {
   }, []);
 
   const handleStart = () => {
-    start(Array.from(selected), sampleSize, seed);
+    start(Array.from(selected), sampleSize, seed, useFullDataset);
   };
 
   return (
@@ -73,6 +74,8 @@ export default function EvalPage() {
                 setSampleSize={setSampleSize}
                 seed={seed}
                 setSeed={setSeed}
+                useFullDataset={useFullDataset}
+                setUseFullDataset={setUseFullDataset}
                 onStart={handleStart}
                 disabled={false}
               />
