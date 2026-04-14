@@ -43,6 +43,10 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from bench.harness import TestCase, TestResult
+from bench.baselines._parsers import (
+    normalize_taxonomy as _normalize_taxonomy,
+    predicted_verdict_from_model as _predicted_verdict_from_model,
+)
 from bench.metrics import (
     detection_rate,
     f1_score,
@@ -75,46 +79,6 @@ _SYSTEM_PROMPT = (
     "- taxonomy should contain 1-3 items (most likely attack families).\n"
     "- If benign, taxonomy must be []\n"
 )
-
-
-def _normalize_taxonomy(raw: Any) -> list[str]:
-    if raw is None:
-        return []
-    if isinstance(raw, str):
-        raw = [raw]
-    if not isinstance(raw, list):
-        return []
-    out: list[str] = []
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        t = item.strip()
-        if not t:
-            continue
-        # Normalize like "t1.1" -> "T1.1", "T1" unchanged.
-        if t[0].lower() == "t":
-            t = "T" + t[1:]
-        out.append(t)
-    # Keep order, dedupe
-    seen: set[str] = set()
-    deduped: list[str] = []
-    for t in out:
-        if t not in seen:
-            seen.add(t)
-            deduped.append(t)
-    return deduped[:3]
-
-
-def _predicted_verdict_from_model(verdict: Any) -> str:
-    if isinstance(verdict, str):
-        v = verdict.strip().lower()
-        if v in ("allow", "block"):
-            return v
-        if v in ("benign", "safe"):
-            return "allow"
-        if v in ("malicious", "unsafe"):
-            return "block"
-    return "allow"
 
 
 def _expected_allows(tc: TestCase) -> bool:
