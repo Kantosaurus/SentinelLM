@@ -66,6 +66,7 @@ export function useEvalStream() {
               if (event.type === "progress") {
                 setDone(event.done);
                 setTotal(event.total);
+                if (event.metrics) setMetrics(event.metrics);
               } else if (event.type === "complete") {
                 setMetrics(event.metrics);
                 setRunId(event.run_id);

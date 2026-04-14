@@ -270,9 +270,33 @@ async def _run_eval_stream(
         result.details.update(tc.metadata)
         all_results.append(result)
 
-        yield (
-            f"data: {json.dumps({'type': 'progress', 'done': done_count, 'total': total, 'percent': round(done_count / total * 100, 1)})}\n\n"
-        )
+        # Rolling metrics are included on every progress event so the UI's
+        # "Metrics (live)" cards update case-by-case instead of only on
+        # completion. Metric fns can divide-by-zero before both classes have
+        # appeared (e.g. FPR with no benign cases yet) — swallow and retry
+        # next case rather than breaking the SSE stream.
+        try:
+            live_metrics = {
+                "f1": f1_score(all_results),
+                "precision": precision(all_results),
+                "recall": recall(all_results),
+                "detection_rate": detection_rate(all_results),
+                "false_positive_rate": false_positive_rate(all_results),
+                "total_cases": done_count,
+            }
+        except ZeroDivisionError:
+            live_metrics = None
+
+        event_payload: dict[str, Any] = {
+            "type": "progress",
+            "done": done_count,
+            "total": total,
+            "percent": round(done_count / total * 100, 1),
+        }
+        if live_metrics is not None:
+            event_payload["metrics"] = live_metrics
+
+        yield f"data: {json.dumps(event_payload)}\n\n"
         await asyncio.sleep(0)
 
     metrics = {
