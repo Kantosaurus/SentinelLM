@@ -17,6 +17,10 @@ COPY bench/ bench/
 RUN pip install --no-cache-dir -e '.[llm]' peft \
     && pip install --no-cache-dir fastapi uvicorn pydantic-settings
 
+COPY docker/entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
+
 EXPOSE 8000
 
+ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["uvicorn", "GUI_backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

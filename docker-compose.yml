@@ -10,7 +10,7 @@ services:
       - ./checkpoints:/app/checkpoints
     environment:
       - SENTINELLM_MODEL_NAME=Qwen/Qwen2.5-7B-Instruct
-      - SENTINELLM_ADAPTER_PATH=/app/checkpoints/sentinellm-qwen-sft
+      - SENTINELLM_ADAPTER_PATH=/app/checkpoints
       - SENTINELLM_QUANTIZE=4bit
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
