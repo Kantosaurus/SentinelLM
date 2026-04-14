@@ -65,8 +65,14 @@ _SUITES_DIR = Path(__file__).resolve().parents[1] / "bench" / "suites"
 
 class EvalStartPayload(BaseModel):
     suites: list[str] = []
-    sample_size: int = 100  # applied independently to each dataset
+    # Backwards-compatible default: sample_size is applied per dataset.
+    sample_size: int = 100  # per-dataset sample size (PromptShield + Neuralchemy)
+    # If set, combine PromptShield+Neuralchemy into one pool and sample this many total.
+    combined_sample_size: int | None = None
     seed: int = 42
+    shuffle_cases: bool = True
+    perturb_prompts: bool = False
+    perturb_prob: float = 0.15
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +168,27 @@ def _load_both_dataset_cases(sample_size: int, seed: int) -> list[TestCase]:
     for name in ("promptshield", "neuralchemy"):
         cases.extend(_load_dataset_cases(name, sample_size, seed))
     return cases
+
+
+def _load_combined_dataset_cases(sample_size: int, seed: int) -> list[TestCase]:
+    """Load both datasets, combine, shuffle, and sample overall."""
+    cases: list[TestCase] = []
+    # Load full converted cases (no sampling yet)
+    for name in ("promptshield", "neuralchemy"):
+        from sentinellm.training.data_loader import load_neuralchemy, load_promptshield
+
+        if name == "promptshield":
+            ds = load_promptshield(split="test")
+        else:
+            ds = load_neuralchemy(split="test", config="full")
+        for idx in range(len(ds)):
+            cases.append(_dataset_row_to_testcase(ds[idx], idx, name))
+
+    rng = random.Random(seed)
+    rng.shuffle(cases)
+    if sample_size <= 0:
+        return []
+    return cases[: min(sample_size, len(cases))]
 
 
 # ---------------------------------------------------------------------------
@@ -299,9 +326,14 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
                 raise HTTPException(status_code=400, detail=f"Unknown suite: {name!r}")
 
         # Both datasets are always evaluated; sample_size controls how many
-        # rows are drawn from each.
+        # rows are drawn from each (unless combined_sample_size is provided).
         try:
-            all_cases.extend(_load_both_dataset_cases(payload.sample_size, payload.seed))
+            if payload.combined_sample_size is not None:
+                all_cases.extend(
+                    _load_combined_dataset_cases(payload.combined_sample_size, payload.seed)
+                )
+            else:
+                all_cases.extend(_load_both_dataset_cases(payload.sample_size, payload.seed))
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc))
 
@@ -310,6 +342,18 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
                 status_code=400,
                 detail="No test cases to run. Select at least one suite or set sample_size > 0.",
             )
+
+        if payload.shuffle_cases:
+            random.Random(payload.seed).shuffle(all_cases)
+
+        # Optional prompt perturbation
+        if payload.perturb_prompts:
+            from bench.perturb import PerturbConfig, perturb_prompt
+
+            cfg = PerturbConfig(enabled=True, prob=payload.perturb_prob)
+            for tc in all_cases:
+                tc.metadata["original_input_text"] = tc.input_text
+                tc.input_text = perturb_prompt(tc.input_text, seed=payload.seed, config=cfg)
 
         _prepare_metadata(all_cases)
         run_id = str(uuid.uuid4())

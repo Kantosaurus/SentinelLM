@@ -14,7 +14,17 @@ export function useEvalStream() {
   const abortRef = useRef<AbortController | null>(null);
 
   const start = useCallback(
-    async (suites: string[], sampleSize: number, seed: number) => {
+    async (
+      suites: string[],
+      sampleSize: number,
+      seed: number,
+      options?: {
+        combinedSampleSize?: number | null;
+        shuffleCases?: boolean;
+        perturbPrompts?: boolean;
+        perturbProb?: number;
+      }
+    ) => {
       setStatus("running");
       setDone(0);
       setTotal(0);
@@ -25,7 +35,13 @@ export function useEvalStream() {
       abortRef.current = controller;
 
       try {
-        const res = await startEvalStream(suites, sampleSize, seed, controller.signal);
+        const res = await startEvalStream(
+          suites,
+          sampleSize,
+          seed,
+          options,
+          controller.signal
+        );
         if (!res.ok || !res.body) throw new Error("SSE stream failed");
 
         const reader = res.body.getReader();

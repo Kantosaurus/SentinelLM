@@ -15,6 +15,12 @@ export default function EvalPage() {
   const [suites, setSuites] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sampleSize, setSampleSize] = useState(100);
+  const [combinedSampleSize, setCombinedSampleSize] = useState<number | null>(
+    null
+  );
+  const [shuffleCases, setShuffleCases] = useState(true);
+  const [perturbPrompts, setPerturbPrompts] = useState(false);
+  const [perturbProb, setPerturbProb] = useState(0.15);
   const [seed, setSeed] = useState(42);
 
   const { status, done, total, metrics, runId, start } = useEvalStream();
@@ -35,7 +41,12 @@ export default function EvalPage() {
   }, []);
 
   const handleStart = () => {
-    start(Array.from(selected), sampleSize, seed);
+    start(Array.from(selected), sampleSize, seed, {
+      combinedSampleSize,
+      shuffleCases,
+      perturbPrompts,
+      perturbProb,
+    });
   };
 
   return (
@@ -71,6 +82,14 @@ export default function EvalPage() {
               <EvalConfig
                 sampleSize={sampleSize}
                 setSampleSize={setSampleSize}
+                combinedSampleSize={combinedSampleSize}
+                setCombinedSampleSize={setCombinedSampleSize}
+                shuffleCases={shuffleCases}
+                setShuffleCases={setShuffleCases}
+                perturbPrompts={perturbPrompts}
+                setPerturbPrompts={setPerturbPrompts}
+                perturbProb={perturbProb}
+                setPerturbProb={setPerturbProb}
                 seed={seed}
                 setSeed={setSeed}
                 onStart={handleStart}

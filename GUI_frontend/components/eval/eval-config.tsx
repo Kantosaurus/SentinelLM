@@ -4,6 +4,14 @@ import { Button } from "@/components/ui/button";
 export function EvalConfig({
   sampleSize,
   setSampleSize,
+  combinedSampleSize,
+  setCombinedSampleSize,
+  shuffleCases,
+  setShuffleCases,
+  perturbPrompts,
+  setPerturbPrompts,
+  perturbProb,
+  setPerturbProb,
   seed,
   setSeed,
   onStart,
@@ -11,6 +19,14 @@ export function EvalConfig({
 }: {
   sampleSize: number;
   setSampleSize: (n: number) => void;
+  combinedSampleSize: number | null;
+  setCombinedSampleSize: (n: number | null) => void;
+  shuffleCases: boolean;
+  setShuffleCases: (b: boolean) => void;
+  perturbPrompts: boolean;
+  setPerturbPrompts: (b: boolean) => void;
+  perturbProb: number;
+  setPerturbProb: (n: number) => void;
   seed: number;
   setSeed: (n: number) => void;
   onStart: () => void;
@@ -20,7 +36,7 @@ export function EvalConfig({
     <div className="space-y-4">
       <div>
         <label className="mb-1.5 block text-sm font-medium text-muted-foreground">
-          Sample Size
+          Sample Size (per dataset)
         </label>
         <Input
           type="number"
@@ -29,6 +45,59 @@ export function EvalConfig({
           className="w-32"
           min={1}
         />
+      </div>
+      <div>
+        <label className="mb-1.5 block text-sm font-medium text-muted-foreground">
+          Combined Sample Size (optional)
+        </label>
+        <div className="flex items-center gap-2">
+          <Input
+            type="number"
+            value={combinedSampleSize ?? ""}
+            onChange={(e) => {
+              const v = e.target.value.trim();
+              setCombinedSampleSize(v === "" ? null : Number(v));
+            }}
+            className="w-32"
+            min={1}
+            placeholder="(disabled)"
+          />
+          <span className="text-xs text-muted-foreground">
+            If set, combines PromptShield+Neuralchemy then samples total.
+          </span>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={shuffleCases}
+            onChange={(e) => setShuffleCases(e.target.checked)}
+          />
+          Shuffle cases
+        </label>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={perturbPrompts}
+            onChange={(e) => setPerturbPrompts(e.target.checked)}
+          />
+          Perturb prompts (small random edits)
+        </label>
+        {perturbPrompts && (
+          <div className="flex items-center gap-2">
+            <label className="text-sm text-muted-foreground">Perturb prob</label>
+            <Input
+              type="number"
+              value={perturbProb}
+              onChange={(e) => setPerturbProb(Number(e.target.value))}
+              className="w-32"
+              min={0}
+              max={1}
+              step={0.05}
+            />
+          </div>
+        )}
       </div>
       <div>
         <label className="mb-1.5 block text-sm font-medium text-muted-foreground">

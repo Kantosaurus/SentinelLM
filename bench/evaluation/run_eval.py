@@ -4,6 +4,7 @@ Usage::
 
     python -m bench.evaluation.run_eval
     python -m bench.evaluation.run_eval --checkpoint checkpoints/sentinellm-qwen-sft
+    python -m bench.evaluation.run_eval --use-local-model --base-model Qwen/Qwen2.5-7B-Instruct
     python -m bench.evaluation.run_eval --dimension detection --no-external
 """
 
@@ -17,6 +18,15 @@ import logging
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Run SentinelLM 5-dimension evaluation"
+    )
+    parser.add_argument(
+        "--use-local-model",
+        action="store_true",
+        help=(
+            "Use a locally-loaded HuggingFace model for the neural layers "
+            "(semantic + intent). If omitted, only lexical + symbolic layers "
+            "are used unless --checkpoint is provided."
+        ),
     )
     parser.add_argument(
         "--checkpoint",
@@ -62,7 +72,7 @@ def main(argv: list[str] | None = None) -> None:
     # Build pipeline
     from sentinellm.analysis.pipeline import AnalysisPipeline
 
-    if args.checkpoint:
+    if args.checkpoint or args.use_local_model:
         from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
         from sentinellm.analysis.layer3_intent import IntentAnalyzer
         from sentinellm.backends.local_model_backend import LocalModelBackend
