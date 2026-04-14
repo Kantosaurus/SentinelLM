@@ -86,7 +86,7 @@ class _FakeTokenizer:
 def test_pad_token_resolver_uses_endoftext_when_available():
     """Bug #5 fix: on Qwen2.5 tokenizers that already have <|endoftext|>, use
     that as the pad token instead of overloading EOS."""
-    from sentinellm.training.sft import _resolve_distinct_pad_token
+    from sentinellm.utils.pad_token import resolve_distinct_pad_token as _resolve_distinct_pad_token
 
     tok = _FakeTokenizer(has_endoftext=True)
     added = _resolve_distinct_pad_token(tok)
@@ -98,7 +98,7 @@ def test_pad_token_resolver_uses_endoftext_when_available():
 
 def test_pad_token_resolver_adds_new_token_when_no_endoftext():
     """Fallback for non-Qwen tokenizers: add a fresh <|pad|> token."""
-    from sentinellm.training.sft import _resolve_distinct_pad_token
+    from sentinellm.utils.pad_token import resolve_distinct_pad_token as _resolve_distinct_pad_token
 
     tok = _FakeTokenizer(has_endoftext=False)
     added = _resolve_distinct_pad_token(tok)
@@ -110,7 +110,7 @@ def test_pad_token_resolver_adds_new_token_when_no_endoftext():
 def test_pad_token_resolver_raises_when_cannot_distinguish():
     """If a tokenizer refuses to accept a new pad token and lacks <|endoftext|>,
     the trainer must fail loudly rather than silently overloading EOS."""
-    from sentinellm.training.sft import _resolve_distinct_pad_token
+    from sentinellm.utils.pad_token import resolve_distinct_pad_token as _resolve_distinct_pad_token
 
     class Stubborn(_FakeTokenizer):
         def add_special_tokens(self, mapping):

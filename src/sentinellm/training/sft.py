@@ -82,47 +82,7 @@ class SFTConfig:
 # Tokenizer pad-token helpers
 # ---------------------------------------------------------------------------
 
-_QWEN_ENDOFTEXT = "<|endoftext|>"
-
-
-def _resolve_distinct_pad_token(tokenizer: Any) -> bool:
-    """Ensure ``tokenizer.pad_token_id != tokenizer.eos_token_id``.
-
-    When the two ids are equal, TRL's default collator masks the trailing
-    EOS out of the training labels (``ignore_index=-100``) and the model
-    never learns to emit EOS to stop generating. At inference this shows up
-    as runaway generations that overshoot the JSON schema.
-
-    Returns:
-        ``True`` if a brand-new ``<|pad|>`` token was added (caller must
-        resize model embeddings). ``False`` otherwise.
-
-    Raises:
-        RuntimeError: If the tokenizer cannot be made to have a distinct
-            pad token (misconfigured / read-only tokenizer).
-    """
-    need_fix = (
-        tokenizer.pad_token is None
-        or tokenizer.pad_token_id == tokenizer.eos_token_id
-    )
-    added_new = False
-    if need_fix:
-        vocab = tokenizer.get_vocab() if hasattr(tokenizer, "get_vocab") else {}
-        if _QWEN_ENDOFTEXT in vocab:
-            tokenizer.pad_token = _QWEN_ENDOFTEXT
-        else:
-            tokenizer.add_special_tokens({"pad_token": "<|pad|>"})
-            added_new = True
-    # After our fix attempt, verify we actually succeeded. Check both the
-    # id-equality case AND the case where pad_token is still unset (the
-    # tokenizer silently refused to add the token).
-    if tokenizer.pad_token is None or tokenizer.pad_token_id == tokenizer.eos_token_id:
-        raise RuntimeError(
-            "Unable to set a pad_token distinct from eos_token. "
-            "Training would mask EOS out of labels and the model would "
-            "never learn to stop. Check your tokenizer configuration."
-        )
-    return added_new
+from sentinellm.utils.pad_token import resolve_distinct_pad_token as _resolve_distinct_pad_token  # noqa: E402
 
 
 def compute_inverse_frequency_weights(labels: list[int]) -> list[float]:
