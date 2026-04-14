@@ -120,7 +120,7 @@ class SemanticAnalyzer(BaseAnalyzer):
         llm_category = "benign"
         try:
             prompt = _SEMANTIC_PROMPT.format(input_text=request.content)
-            resp = await self.backend.complete(prompt, max_tokens=512, temperature=0.0, system="You are a security analysis component. Respond only with valid JSON.")
+            resp = await self.backend.complete(prompt, max_tokens=200, temperature=0.0, system="You are a security analysis component. Respond only with valid JSON.")
             parsed = self._parse_response(resp)
             llm_confidence = min(1.0, max(0.0, parsed.get("confidence", 0.0)))
             llm_category = parsed.get("semantic_category", "benign")

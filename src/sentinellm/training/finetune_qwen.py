@@ -27,166 +27,189 @@ from __future__ import annotations
 
 import argparse
 import logging
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
+def build_parser() -> argparse.ArgumentParser:
+    """Build and return the argument parser for finetune_qwen.
+
+    Extracted so the CLI shape can be unit-tested without invoking main().
+    """
+    p = argparse.ArgumentParser(
         description="Fine-tune Qwen2.5-7B-Instruct for SentinelLM"
     )
-    parser.add_argument(
+    p.add_argument(
         "--base-model",
         default="Qwen/Qwen2.5-7B-Instruct",
         help="HuggingFace model ID or local path (default: Qwen/Qwen2.5-7B-Instruct)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--output-dir",
         default="checkpoints/sentinellm-qwen-sft",
         help="Directory for saving checkpoints",
     )
-    parser.add_argument("--epochs", type=int, default=5, help="Training epochs")
-    parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
-    parser.add_argument("--lora-rank", type=int, default=128, help="LoRA rank")
-    parser.add_argument("--lora-alpha", type=int, default=256, help="LoRA alpha")
-    parser.add_argument(
+    p.add_argument("--epochs", type=int, default=5, help="Training epochs")
+    p.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
+    p.add_argument("--lora-rank", type=int, default=128, help="LoRA rank")
+    p.add_argument("--lora-alpha", type=int, default=256, help="LoRA alpha")
+    p.add_argument(
         "--lora-dropout", type=float, default=0.1,
         help="LoRA dropout rate (default: 0.1)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--batch-size", type=int, default=16, help="Per-device batch size",
     )
-    parser.add_argument(
+    p.add_argument(
         "--grad-accum", type=int, default=None, help="Gradient accumulation steps (default: 1 with DeepSpeed, 4 otherwise)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--quantize",
         choices=["4bit", "8bit", "none"],
         default="4bit",
         help="Quantization mode (default: 4bit)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--max-seq-length", type=int, default=2048, help="Max sequence length"
     )
-    parser.add_argument(
+    p.add_argument(
         "--neuralchemy-config",
         choices=["core", "full"],
         default="full",
         help="Neuralchemy dataset config (default: full)",
     )
-    parser.add_argument(
+    p.add_argument(
+        "--include-xstest",
+        action="store_true",
+        help="Include walledai/XSTest benign prompts as training hard negatives.",
+    )
+    p.add_argument(
+        "--include-adversarial-benign",
+        action="store_true",
+        help="Include data/hard_negatives/benign_adversarial_like.jsonl as training hard negatives.",
+    )
+    p.add_argument(
+        "--class-weighting",
+        action="store_true",
+        help="Use inverse-frequency WeightedRandomSampler to balance classes during SFT.",
+    )
+    p.add_argument(
         "--merge-model",
         action="store_true",
         help="Merge LoRA into base model and save full checkpoint",
     )
-    parser.add_argument(
+    p.add_argument(
         "--lr-scheduler",
         default="cosine",
         choices=["cosine", "linear", "constant", "constant_with_warmup", "cosine_with_restarts"],
         help="Learning rate scheduler type (default: cosine)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--early-stopping-patience",
         type=int,
         default=5,
         help="Stop after N eval rounds with no improvement (0 to disable; default: 5)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--eval-steps",
         type=int,
         default=500,
         help="Evaluate every N steps (default: 500)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--save-steps",
         type=int,
         default=500,
         help="Save checkpoint every N steps (default: 500)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--warmup-ratio",
         type=float,
         default=0.1,
         help="Fraction of training steps for LR warmup (default: 0.1)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--label-smoothing",
         type=float,
         default=0.1,
         help="Label smoothing factor (default: 0.1; 0 to disable)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--no-eval",
         action="store_true",
         help="Disable evaluation during training (train-only mode)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--kfold",
         type=int,
         default=5,
         help="Number of folds for stratified K-fold CV (default: 5; 0 to disable)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--kfold-seed",
         type=int,
         default=42,
         help="Random seed for K-fold splitting (default: 42)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--no-kfold",
         action="store_true",
         help="Disable K-fold CV (use HuggingFace validation split instead)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--dora",
         action="store_true",
         default=True,
         help="Enable DoRA (Weight-Decomposed Low-Rank Adaptation) (default: enabled)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--no-dora",
         action="store_true",
         help="Disable DoRA (use standard LoRA)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--no-packing",
         action="store_true",
         help="Disable sequence packing (use padding instead)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--no-liger",
         action="store_true",
         help="Disable Liger fused kernel optimization",
     )
-    parser.add_argument(
+    p.add_argument(
         "--deepspeed",
         default=None,
         help="Path to DeepSpeed config JSON (e.g. configs/ds_zero2.json)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--ddp-backend",
         default=None,
         choices=["nccl", "gloo", "mpi"],
         help="Distributed backend for DDP (default: auto-detect; use 'gloo' when NCCL IPC is unavailable)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--logging-dir",
         default=None,
         help="TensorBoard logging directory (default: <output-dir>/logs)",
     )
-    parser.add_argument(
+    p.add_argument(
         "--run-eval",
         action="store_true",
         help="Run 5-dimension evaluation after training completes",
     )
-    parser.add_argument(
+    p.add_argument(
         "--sacred-holdout",
         default=None,
         help="Path to sacred holdout JSONL for robustness evaluation",
     )
-    parser.add_argument("--verbose", action="store_true", help="Verbose logging")
+    p.add_argument("--verbose", action="store_true", help="Verbose logging")
+    return p
 
-    args = parser.parse_args(argv)
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
@@ -226,8 +249,24 @@ def main(argv: list[str] | None = None) -> None:
     logger.info("Loading hard negative training examples...")
     hard_neg = load_hard_negatives()
 
+    sources: list[Any] = [ps, na, hard_neg]
+    if args.include_xstest:
+        from sentinellm.training.data_loader import load_xstest_benign
+        logger.info("Loading walledai/XSTest benign prompts as hard negatives...")
+        try:
+            sources.append(load_xstest_benign(split="test"))
+        except Exception:
+            logger.warning(
+                "Could not load walledai/XSTest (gated? network?); continuing without it",
+                exc_info=True,
+            )
+    if args.include_adversarial_benign:
+        from sentinellm.training.data_loader import load_adversarial_benign
+        logger.info("Loading curated adversarial-benign hard negatives...")
+        sources.append(load_adversarial_benign())
+
     logger.info("Merging datasets...")
-    dataset = merge_datasets(ps, na, hard_neg)
+    dataset = merge_datasets(*sources)
 
     # ----------------------------------------------------------------
     # 2. Build SFTConfig
@@ -280,6 +319,7 @@ def main(argv: list[str] | None = None) -> None:
         save_steps=args.save_steps,
         use_liger_kernel=not args.no_liger,
         logging_dir=args.logging_dir,
+        use_class_weighting=args.class_weighting,
     )
 
     # ----------------------------------------------------------------
@@ -426,13 +466,18 @@ def _run_standard(
 
     # Format datasets for SFT
     logger.info("Formatting dataset for SFT with chat template...")
-    sft_data = build_sft_dataset(dataset, trainer.tokenizer)
+    # Keep the 'label' column when class weighting needs it for sampling.
+    sft_data = build_sft_dataset(
+        dataset, trainer.tokenizer, keep_labels=config.use_class_weighting,
+    )
     logger.info("SFT dataset ready: %d samples", len(sft_data))
 
     sft_eval_data = None
     if not args.no_eval and val_merged is not None:
         logger.info("Formatting validation dataset for SFT...")
-        sft_eval_data = build_sft_dataset(val_merged, trainer.tokenizer)
+        sft_eval_data = build_sft_dataset(
+            val_merged, trainer.tokenizer, keep_labels=config.use_class_weighting,
+        )
         logger.info("SFT eval dataset ready: %d samples", len(sft_eval_data))
 
     # Train
@@ -544,9 +589,6 @@ def _run_post_training_eval(
     eval_output.write_text(_json.dumps(report_dict, indent=2))
     logger.info("Evaluation report saved to %s", eval_output)
 
-
-# Type alias for function signatures
-from typing import Any
 
 
 if __name__ == "__main__":

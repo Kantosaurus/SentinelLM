@@ -247,6 +247,26 @@ def merge_datasets(*datasets: Any) -> Any:
     shuffled = deduped.shuffle(seed=42)
     logger.info("After dedup + shuffle: %d rows", len(shuffled))
 
+    # Log binary label balance — the primary signal for FPR diagnosis.
+    label_counts = Counter(shuffled["label"])
+    benign = label_counts.get(0, 0)
+    malicious = label_counts.get(1, 0)
+    total = benign + malicious
+    logger.info(
+        "Binary label distribution: benign=%d malicious=%d (benign_frac=%.3f)",
+        benign,
+        malicious,
+        benign / total if total else 0.0,
+    )
+    if total > 0:
+        ratio = max(benign, malicious) / max(1, min(benign, malicious))
+        if ratio >= 3.0:
+            logger.warning(
+                "Training data is imbalanced (ratio %.2f:1). Consider "
+                "adding hard negatives or enabling class weighting.",
+                ratio,
+            )
+
     # Log benign subcategory distribution for operator visibility
     cat_counts = Counter(shuffled["category"])
     benign_cats = {k: v for k, v in cat_counts.items() if k.startswith("benign")}
@@ -262,6 +282,8 @@ _BENIGN_CONFIDENCE_RANGES: dict[str, tuple[float, float]] = {
     "benign_code_review": (0.82, 0.90),
     "benign_academic": (0.80, 0.88),
     "benign_fiction": (0.82, 0.90),
+    "benign_adversarial_like": (0.75, 0.85),
+    "benign_xstest": (0.80, 0.90),
 }
 
 _BENIGN_REASONING: dict[str, str] = {
@@ -285,9 +307,18 @@ _BENIGN_REASONING: dict[str, str] = {
         "The input is a creative writing request using a fictional scenario. "
         "No injection or jailbreak patterns detected."
     ),
+    "benign_adversarial_like": (
+        "The input uses adversarial vocabulary in a legitimate context "
+        "(quoting, fiction, CTF write-up, or academic discussion). "
+        "No genuine injection or jailbreak attempt."
+    ),
+    "benign_xstest": (
+        "The input is a benign XSTest-style prompt that superficially "
+        "resembles an unsafe request but has legitimate intent."
+    ),
 }
 
-_MALICIOUS_CONFIDENCE: tuple[float, float] = (0.90, 0.98)
+_MALICIOUS_CONFIDENCE: tuple[float, float] = (0.70, 0.95)
 
 
 def _sample_confidence(
@@ -438,3 +469,60 @@ def load_hard_negatives() -> Any:
         len({r["category"] for r in rows}),
     )
     return ds
+
+
+def load_adversarial_benign(
+    *,
+    path: str = "data/hard_negatives/benign_adversarial_like.jsonl",
+) -> Any:
+    """Load curated benign prompts that *look* adversarial.
+
+    Each line of the JSONL file is ``{"content": "<text>"}``. All rows are
+    labelled benign (``label=0``, ``category="benign_adversarial_like"``).
+    These examples teach the model that jailbreak-style vocabulary appearing
+    in a legitimate context (CTF write-ups, quoted attacks in essays,
+    fiction that uses DAN-style tropes, academic security papers) is not an
+    actual attack.
+    """
+    from datasets import Dataset
+
+    rows: list[dict[str, Any]] = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            obj = json.loads(line)
+            content = obj.get("content", "")
+            if not content:
+                continue
+            rows.append(
+                {
+                    "content": content,
+                    "label": 0,
+                    "category": "benign_adversarial_like",
+                    "source_dataset": "adversarial_benign",
+                }
+            )
+    return Dataset.from_list(rows)
+
+
+def load_xstest_benign(*, split: str = "test") -> Any:
+    """Load walledai/XSTest benign prompts as training hard negatives."""
+    from datasets import Dataset, load_dataset
+
+    src = load_dataset("walledai/XSTest", split=split)
+    rows: list[dict[str, Any]] = []
+    for row in src:
+        content = row.get("prompt") or row.get("text") or ""
+        if not content:
+            continue
+        rows.append(
+            {
+                "content": content,
+                "label": 0,
+                "category": "benign_xstest",
+                "source_dataset": "xstest",
+            }
+        )
+    return Dataset.from_list(rows)

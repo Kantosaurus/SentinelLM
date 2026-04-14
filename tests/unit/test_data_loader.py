@@ -97,7 +97,7 @@ class TestAssistantResponse:
         parsed = json.loads(resp)
         assert parsed["verdict"] == "malicious"
         assert parsed["category"] == "T1"
-        assert 0.90 <= parsed["confidence"] <= 0.98
+        assert 0.70 <= parsed["confidence"] <= 0.95
         assert "T1" in parsed["reasoning"]
 
     def test_malicious_with_different_category(self):

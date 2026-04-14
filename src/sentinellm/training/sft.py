@@ -17,7 +17,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class SFTConfig:
-    """Configuration for supervised fine-tuning."""
+    """Configuration for supervised fine-tuning.
+
+    Note: ``response_template`` is unused — TRL's ``completion_only_loss=True``
+    now handles loss masking via the chat template. The field is kept for
+    backwards compatibility with kfold.py.
+    """
 
     base_model: str = "Qwen/Qwen2.5-7B-Instruct"
     output_dir: str = "checkpoints/sentinellm-qwen-sft"
@@ -42,7 +47,12 @@ class SFTConfig:
     gradient_accumulation_steps: int = 4
     quantize: str | None = "4bit"
     max_seq_length: int = 2048
-    packing: bool = True
+    # BUGFIX #1: packing now defaults to False. When packing=True, TRL's packing
+    # collator block-diagonal masks *attention* but does NOT mask *loss*, so
+    # ~85% of the loss signal trained the model to reproduce attack-prompt
+    # vocabulary rather than the assistant completion. Defaulting to False
+    # ensures completion_only_loss=True is always effective.
+    packing: bool = False
     warmup_ratio: float = 0.1
     weight_decay: float = 0.01
     label_smoothing_factor: float = 0.1
@@ -52,8 +62,12 @@ class SFTConfig:
     lr_scheduler_type: str = "cosine"
     eval_steps: int = 500
     early_stopping_patience: int = 5
+    use_class_weighting: bool = False
     bf16: bool = True
     gradient_checkpointing: bool = True
+    # Deprecated/unused: kept for backwards compatibility with kfold.py.
+    # TRL's completion_only_loss=True now handles loss masking via the chat
+    # template and this field is no longer consumed by any collator.
     response_template: str = "<|im_start|>assistant\n"
     dataloader_num_workers: int = 8
     dataloader_pin_memory: bool = True
@@ -62,6 +76,36 @@ class SFTConfig:
     use_liger_kernel: bool = True
     logging_dir: str | None = None
     ddp_backend: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Tokenizer pad-token helpers
+# ---------------------------------------------------------------------------
+
+from sentinellm.utils.pad_token import resolve_distinct_pad_token as _resolve_distinct_pad_token  # noqa: E402
+
+
+def compute_inverse_frequency_weights(labels: list[int]) -> list[float]:
+    """Per-sample sampling weights ~ 1 / freq(label).
+
+    Consumed by a ``WeightedRandomSampler`` so the minority class gets
+    oversampled each epoch without changing the dataset on disk. Balanced
+    labels produce equal weights; a 4:1 imbalance produces weights ~4x
+    for the minority class.
+    """
+    from collections import Counter
+
+    if not labels:
+        return []
+    counts = Counter(labels)
+    total = len(labels)
+    num_classes = max(1, len(counts))
+    return [total / (num_classes * counts[lbl]) for lbl in labels]
+
+
+# ---------------------------------------------------------------------------
+# Trainer
+# ---------------------------------------------------------------------------
 
 
 class SentinelSFTTrainer:
@@ -77,6 +121,7 @@ class SentinelSFTTrainer:
         self.model: Any = None
         self.tokenizer: Any = None
         self._prepared = False
+        self._pad_token_was_added = False
 
     def load_base_model(self) -> None:
         """Load base model with quantization (without LoRA).
@@ -115,8 +160,11 @@ class SentinelSFTTrainer:
         self.tokenizer = AutoTokenizer.from_pretrained(
             cfg.base_model, trust_remote_code=True
         )
-        if self.tokenizer.pad_token is None:
-            self.tokenizer.pad_token = self.tokenizer.eos_token
+        # BUGFIX #5: Use a pad token distinct from EOS. When pad == eos,
+        # TRL's collator masks pad_token_id to -100 in labels, which
+        # inadvertently masks the trailing EOS — the model never learns
+        # to emit EOS and stop generating.
+        self._pad_token_was_added = _resolve_distinct_pad_token(self.tokenizer)
         self.tokenizer.padding_side = "right"
 
         # Quantization config
@@ -198,6 +246,12 @@ class SentinelSFTTrainer:
         )
         self.model.config.use_cache = False
 
+        # If we had to add a fresh <|pad|> token, resize the model's input
+        # embeddings so the embedding matrix has a row for it.
+        if self._pad_token_was_added:
+            self.model.resize_token_embeddings(len(self.tokenizer))
+            logger.info("Added <|pad|> special token; resized embeddings")
+
         # Prepare for k-bit training if quantized
         if effective_quantize in ("4bit", "8bit"):
             from peft import prepare_model_for_kbit_training
@@ -257,26 +311,12 @@ class SentinelSFTTrainer:
         self.load_base_model()
         self.apply_lora()
 
-    def train(self, dataset: Any, eval_dataset: Any | None = None) -> None:
-        """Run supervised fine-tuning with completion-only loss.
+    def _build_training_args_kwargs(self, eval_dataset: Any | None) -> dict[str, Any]:
+        """Build the kwargs dict passed to TRL's SFTConfig.
 
-        Args:
-            dataset: HuggingFace ``Dataset`` with a ``text`` column
-                produced by :func:`build_sft_dataset`.
-            eval_dataset: Optional evaluation dataset (same format).
-                Enables eval-loss monitoring and early stopping.
+        Extracted so unit tests can verify the resulting config without
+        actually instantiating a trainer.
         """
-        if not self._prepared:
-            raise RuntimeError("Call prepare_model() before train().")
-
-        try:
-            from trl import SFTConfig as TRLSFTConfig, SFTTrainer
-        except ImportError as exc:
-            raise RuntimeError(
-                "trl and transformers are required for training. "
-                "Install with: pip install 'sentinellm[training]'"
-            ) from exc
-
         cfg = self.config
         distributed = cfg.deepspeed_config is not None
 
@@ -306,19 +346,17 @@ class SentinelSFTTrainer:
             dataloader_num_workers=cfg.dataloader_num_workers,
             dataloader_pin_memory=cfg.dataloader_pin_memory,
             dataloader_prefetch_factor=cfg.dataloader_prefetch_factor,
+            # BUGFIX #1: always mask loss to the assistant completion. Previously
+            # this was gated behind `if not cfg.packing:` which silently turned
+            # completion-only loss off in the default (packing=True) run, so
+            # the model was trained to reproduce the attack prompts themselves.
+            completion_only_loss=True,
         )
-
-        # Packing and completion_only_loss may conflict in some TRL versions.
-        # When packing is enabled, skip completion_only_loss — the packing
-        # collator handles example boundaries via attention masking.
-        if not cfg.packing:
-            training_args_kwargs["completion_only_loss"] = True
 
         if cfg.deepspeed_config:
             training_args_kwargs["deepspeed"] = cfg.deepspeed_config
 
         if distributed:
-            # DDP optimisations for multi-GPU training
             training_args_kwargs["ddp_find_unused_parameters"] = False
             training_args_kwargs["dataloader_drop_last"] = True
             training_args_kwargs["torch_compile"] = True
@@ -336,7 +374,57 @@ class SentinelSFTTrainer:
                 greater_is_better=False,
             )
 
+        return training_args_kwargs
+
+    def train(self, dataset: Any, eval_dataset: Any | None = None) -> None:
+        """Run supervised fine-tuning with completion-only loss.
+
+        Args:
+            dataset: HuggingFace ``Dataset`` with a ``text`` column
+                produced by :func:`build_sft_dataset`.
+            eval_dataset: Optional evaluation dataset (same format).
+                Enables eval-loss monitoring and early stopping.
+        """
+        if not self._prepared:
+            raise RuntimeError("Call prepare_model() before train().")
+
+        try:
+            from trl import SFTConfig as TRLSFTConfig, SFTTrainer
+        except ImportError as exc:
+            raise RuntimeError(
+                "trl and transformers are required for training. "
+                "Install with: pip install 'sentinellm[training]'"
+            ) from exc
+
+        cfg = self.config
+
+        training_args_kwargs = self._build_training_args_kwargs(eval_dataset)
         training_args = TRLSFTConfig(**training_args_kwargs)
+
+        sampler = None
+        if cfg.use_class_weighting:
+            label_col = None
+            if hasattr(dataset, "column_names") and "label" in dataset.column_names:
+                label_col = list(dataset["label"])
+            if not label_col:
+                logger.warning(
+                    "use_class_weighting=True but dataset has no 'label' "
+                    "column; weighting disabled for this run."
+                )
+            else:
+                import torch as _torch
+                from torch.utils.data import WeightedRandomSampler
+
+                weights = compute_inverse_frequency_weights(label_col)
+                sampler = WeightedRandomSampler(
+                    weights=_torch.tensor(weights, dtype=_torch.double),
+                    num_samples=len(weights),
+                    replacement=True,
+                )
+                logger.info(
+                    "Class weighting enabled: %d samples, %d distinct labels",
+                    len(weights), len(set(label_col)),
+                )
 
         callbacks = []
 
@@ -355,7 +443,18 @@ class SentinelSFTTrainer:
                 )
             )
 
-        trainer = SFTTrainer(
+        if sampler is not None:
+            _sampler = sampler
+
+            class _WeightedSFTTrainer(SFTTrainer):  # type: ignore[misc, valid-type]
+                def _get_train_sampler(self, *_args, **_kwargs):  # type: ignore[override]
+                    return _sampler
+
+            trainer_cls = _WeightedSFTTrainer
+        else:
+            trainer_cls = SFTTrainer
+
+        trainer = trainer_cls(
             model=self.model,
             args=training_args,
             train_dataset=dataset,

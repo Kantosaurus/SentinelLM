@@ -6,6 +6,7 @@ LoRA adapter loading and 4-bit/8-bit quantization via bitsandbytes.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -64,6 +65,7 @@ class LocalModelBackend(LLMBackend):
         self.embedding_model_name = embedding_model_name
         self.max_new_tokens = max_new_tokens
         self._closed = False
+        self._pad_token_was_added = False
 
         # Build quantization config
         model_kwargs: dict[str, Any] = {
@@ -106,8 +108,9 @@ class LocalModelBackend(LLMBackend):
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name, trust_remote_code=True
         )
-        if self.tokenizer.pad_token is None:
-            self.tokenizer.pad_token = self.tokenizer.eos_token
+        from sentinellm.utils.pad_token import resolve_distinct_pad_token
+
+        self._pad_token_was_added = resolve_distinct_pad_token(self.tokenizer)
 
         logger.info("Loading model from %s (quantize=%s)", model_name, quantize)
         self.model = AutoModelForCausalLM.from_pretrained(
@@ -125,6 +128,12 @@ class LocalModelBackend(LLMBackend):
                 ) from exc
             logger.info("Loading LoRA adapter from %s", adapter_path)
             self.model = PeftModel.from_pretrained(self.model, adapter_path)
+
+        if getattr(self, "_pad_token_was_added", False):
+            # A fresh <|pad|> was added to the tokenizer — resize the model's
+            # input embeddings so its embedding matrix has a row for it.
+            self.model.resize_token_embeddings(len(self.tokenizer))
+            logger.info("Added <|pad|> special token; resized embeddings")
 
         self.model.eval()
 
@@ -180,8 +189,11 @@ class LocalModelBackend(LLMBackend):
             gen_kwargs["do_sample"] = True
             gen_kwargs["temperature"] = temperature
 
-        with torch.no_grad():
-            output_ids = self.model.generate(**inputs, **gen_kwargs)
+        def _generate() -> Any:
+            with torch.no_grad():
+                return self.model.generate(**inputs, **gen_kwargs)
+
+        output_ids = await asyncio.to_thread(_generate)
 
         # Decode only the new tokens (strip the input)
         new_tokens = output_ids[0, inputs["input_ids"].shape[1] :]
