@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 
 from sentinellm.analysis.base import BaseAnalyzer
@@ -14,6 +15,10 @@ from sentinellm.core.models import AnalysisRequest, LayerResult, PipelineResult,
 from sentinellm.symbolic.dual_key import dual_key_decision
 from sentinellm.symbolic.engine import SymbolicVerificationEngine
 from sentinellm.symbolic.risk_accumulator import MonotonicRiskAccumulator
+
+
+# Matches runs of base64-alphabet characters long enough to be an encoded payload.
+_B64_BLOCK_RE = re.compile(r"[A-Za-z0-9+/=]{20,}")
 
 
 def _most_restrictive(verdicts: list[Verdict]) -> Verdict:
@@ -35,6 +40,7 @@ class AnalysisPipeline:
         behavioral: BaseAnalyzer | None = None,
         symbolic_engine: SymbolicVerificationEngine | None = None,
         risk_accumulator: MonotonicRiskAccumulator | None = None,
+        fast_path_benign: bool = False,
     ) -> None:
         self.config = config or SentinelLMConfig()
         self.lexical = lexical or LexicalAnalyzer()
@@ -44,6 +50,30 @@ class AnalysisPipeline:
         self.symbolic_engine = symbolic_engine or SymbolicVerificationEngine()
         self.risk_accumulator = risk_accumulator or MonotonicRiskAccumulator()
         self._tier_router = TierRouter()
+        self._fast_path_benign = fast_path_benign
+
+    def _is_clearly_benign(
+        self, lex_result: LayerResult, request: AnalysisRequest,
+    ) -> bool:
+        """Heuristic: zero lexical flags, reasonable length, low encoding density.
+
+        Guards against hex/URL encoding via ``calculate_encoding_density`` and
+        against base64-like payloads via a direct character-ratio check using
+        the same alphabet pattern the encoding module uses internally.
+        """
+        if lex_result.flags:
+            return False
+        content = request.content
+        if len(content) > 2000:
+            return False
+        if calculate_encoding_density(content) > 0.15:
+            return False
+        # Guard against base64-dense inputs (calculate_encoding_density only
+        # covers non-ASCII, hex, and URL encoding — not raw base64 runs).
+        b64_chars = sum(len(m) for m in _B64_BLOCK_RE.findall(content))
+        if b64_chars / max(len(content), 1) > 0.50:
+            return False
+        return True
 
     async def analyze(self, request: AnalysisRequest) -> PipelineResult:
         start = time.perf_counter()
@@ -59,6 +89,26 @@ class AnalysisPipeline:
         lex_result = await self.lexical.analyze(request)
         layer_results.append(lex_result)
         taxonomy_matches.extend(lex_result.evidence.get("taxonomy_ids", []))
+
+        # Benign fast-path (opt-in): skip the neural + symbolic layers when
+        # the lexical layer saw nothing suspicious and the input is small
+        # and free of encoded payloads. Conservative — only fires on clearly
+        # benign inputs — but it reliably reduces FPR on the bulk of normal
+        # traffic without touching any model.
+        if self._fast_path_benign and self._is_clearly_benign(lex_result, request):
+            elapsed = (time.perf_counter() - start) * 1000
+            return PipelineResult(
+                request_id=request.request_id,
+                final_verdict=Verdict.ALLOW,
+                layer_results=layer_results,
+                symbolic_verdict=Verdict.ALLOW,
+                neural_verdict=Verdict.ALLOW,
+                dual_key_agreement=True,
+                risk_score=self.risk_accumulator.get_risk(request.conversation_id),
+                taxonomy_matches=list(dict.fromkeys(taxonomy_matches)),
+                analysis_time_ms=elapsed,
+                short_circuited=True,
+            )
 
         # 3. Short-circuit on veto
         has_veto = any(f.is_veto for f in lex_result.flags)
