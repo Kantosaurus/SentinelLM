@@ -38,3 +38,11 @@ def test_parser_preserves_existing_flags():
     assert args.dimension == "detection"
     assert args.no_external is True
     assert args.quantize == "4bit"
+
+
+def test_parser_has_benign_fastpath_flag():
+    parser = build_parser()
+    args = parser.parse_args([])
+    assert args.benign_fastpath is False
+    args2 = parser.parse_args(["--benign-fastpath"])
+    assert args2.benign_fastpath is True

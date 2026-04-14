@@ -51,6 +51,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--benign-fastpath",
+        action="store_true",
+        help=(
+            "Enable AnalysisPipeline.fast_path_benign: short-circuit to ALLOW "
+            "when lexical sees zero flags and input is short + low-encoding."
+        ),
+    )
+    parser.add_argument(
         "--use-pipeline-layers",
         action="store_true",
         help=(
@@ -113,7 +121,7 @@ def main(argv: list[str] | None = None) -> None:
             from sentinellm.analysis.layer_sft import SFTClassifierAnalyzer
 
             sft = SFTClassifierAnalyzer(backend, threshold=args.sft_threshold)
-            pipeline = AnalysisPipeline(semantic=sft, intent=None)
+            pipeline = AnalysisPipeline(semantic=sft, intent=None, fast_path_benign=args.benign_fastpath)
         else:
             from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
             from sentinellm.analysis.layer3_intent import IntentAnalyzer
@@ -121,9 +129,10 @@ def main(argv: list[str] | None = None) -> None:
             pipeline = AnalysisPipeline(
                 semantic=SemanticAnalyzer(backend),
                 intent=IntentAnalyzer(backend),
+                fast_path_benign=args.benign_fastpath,
             )
     else:
-        pipeline = AnalysisPipeline()
+        pipeline = AnalysisPipeline(fast_path_benign=args.benign_fastpath)
 
     # Run evaluation
     from bench.evaluation.runner import EvaluationRunner
