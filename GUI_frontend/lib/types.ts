@@ -82,6 +82,7 @@ export interface EvalProgress {
   done: number;
   total: number;
   percent: number;
+  metrics?: EvalMetrics;
 }
 
 export interface EvalComplete {

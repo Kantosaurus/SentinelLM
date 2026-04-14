@@ -1,0 +1,15 @@
+# Default: let git auto-detect text vs binary; keep LF in the repository.
+* text=auto
+
+# Files consumed by Linux/Docker must always be checked out with LF,
+# even on Windows with core.autocrlf=true. Otherwise container shebangs
+# break with 'exec: no such file or directory'.
+*.sh               text eol=lf
+*.bash             text eol=lf
+Dockerfile         text eol=lf
+Dockerfile.*       text eol=lf
+docker/entrypoint* text eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat              text eol=crlf
+*.cmd              text eol=crlf

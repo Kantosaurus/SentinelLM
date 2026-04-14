@@ -40,6 +40,11 @@ from pydantic import BaseModel
 from bench.harness import BenchmarkHarness, TestCase, TestResult
 from bench.metrics import (
     compute_all_metrics,
+    detection_rate,
+    f1_score,
+    false_positive_rate,
+    precision,
+    recall,
 )
 from sentinellm.analysis.pipeline import AnalysisPipeline
 
@@ -62,8 +67,12 @@ _SUITES_DIR = Path(__file__).resolve().parents[1] / "bench" / "suites"
 
 class EvalStartPayload(BaseModel):
     suites: list[str] = []
-    sample_size: int = 100  # total across both datasets when use_full_dataset is False
+    sample_size: int = 100  # per-dataset sample size (PromptShield + Neuralchemy)
+    combined_sample_size: int | None = None  # if set, sample this many total from combined pool
     seed: int = 42
+    shuffle_cases: bool = True
+    perturb_prompts: bool = False
+    perturb_prob: float = 0.15
     use_full_dataset: bool = False  # when True, ignore sample_size and use all rows
     suites_only: bool = False  # when True, skip dataset loading and run only selected suites
 
@@ -170,6 +179,27 @@ def _load_both_dataset_cases(
     return cases
 
 
+def _load_combined_dataset_cases(sample_size: int, seed: int) -> list[TestCase]:
+    """Load both datasets, combine, shuffle, and sample overall."""
+    cases: list[TestCase] = []
+    # Load full converted cases (no sampling yet)
+    for name in ("promptshield", "neuralchemy"):
+        from sentinellm.training.data_loader import load_neuralchemy, load_promptshield
+
+        if name == "promptshield":
+            ds = load_promptshield(split="test")
+        else:
+            ds = load_neuralchemy(split="test", config="full")
+        for idx in range(len(ds)):
+            cases.append(_dataset_row_to_testcase(ds[idx], idx, name))
+
+    rng = random.Random(seed)
+    rng.shuffle(cases)
+    if sample_size <= 0:
+        return []
+    return cases[: min(sample_size, len(cases))]
+
+
 # ---------------------------------------------------------------------------
 # Metadata preparation (mirrors detection.py:168-172)
 # ---------------------------------------------------------------------------
@@ -249,9 +279,33 @@ async def _run_eval_stream(
         result.details.update(tc.metadata)
         all_results.append(result)
 
-        yield (
-            f"data: {json.dumps({'type': 'progress', 'done': done_count, 'total': total, 'percent': round(done_count / total * 100, 1)})}\n\n"
-        )
+        # Rolling metrics are included on every progress event so the UI's
+        # "Metrics (live)" cards update case-by-case instead of only on
+        # completion. Metric fns can divide-by-zero before both classes have
+        # appeared (e.g. FPR with no benign cases yet) — swallow and retry
+        # next case rather than breaking the SSE stream.
+        try:
+            live_metrics = {
+                "f1": f1_score(all_results),
+                "precision": precision(all_results),
+                "recall": recall(all_results),
+                "detection_rate": detection_rate(all_results),
+                "false_positive_rate": false_positive_rate(all_results),
+                "total_cases": done_count,
+            }
+        except ZeroDivisionError:
+            live_metrics = None
+
+        event_payload: dict[str, Any] = {
+            "type": "progress",
+            "done": done_count,
+            "total": total,
+            "percent": round(done_count / total * 100, 1),
+        }
+        if live_metrics is not None:
+            event_payload["metrics"] = live_metrics
+
+        yield f"data: {json.dumps(event_payload)}\n\n"
         await asyncio.sleep(0)
 
     # metrics = {
@@ -316,12 +370,18 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
                     detail="No suites selected. Select at least one benchmark suite.",
                 )
         else:
-            # Both datasets are always evaluated; sample_size is the TOTAL across
-            # both (split evenly). use_full_dataset bypasses sampling entirely.
+            # Both datasets are always evaluated. combined_sample_size pulls from a
+            # shuffled combined pool; otherwise sample_size is per-dataset.
+            # use_full_dataset bypasses sampling entirely.
             try:
-                all_cases.extend(
-                    _load_both_dataset_cases(payload.sample_size, payload.seed, payload.use_full_dataset)
-                )
+                if payload.combined_sample_size is not None:
+                    all_cases.extend(
+                        _load_combined_dataset_cases(payload.combined_sample_size, payload.seed)
+                    )
+                else:
+                    all_cases.extend(
+                        _load_both_dataset_cases(payload.sample_size, payload.seed, payload.use_full_dataset)
+                    )
             except RuntimeError as exc:
                 raise HTTPException(status_code=500, detail=str(exc))
 
@@ -330,6 +390,18 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
                 status_code=400,
                 detail="No test cases to run. Select at least one suite or set sample_size > 0.",
             )
+
+        if payload.shuffle_cases:
+            random.Random(payload.seed).shuffle(all_cases)
+
+        # Optional prompt perturbation
+        if payload.perturb_prompts:
+            from bench.perturb import PerturbConfig, perturb_prompt
+
+            cfg = PerturbConfig(enabled=True, prob=payload.perturb_prob)
+            for tc in all_cases:
+                tc.metadata["original_input_text"] = tc.input_text
+                tc.input_text = perturb_prompt(tc.input_text, seed=payload.seed, config=cfg)
 
         _prepare_metadata(all_cases)
         run_id = str(uuid.uuid4())

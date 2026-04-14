@@ -33,6 +33,12 @@ export function startEvalStream(
   useFullDataset: boolean,
   signal?: AbortSignal,
   suitesOnly?: boolean,
+  options?: {
+    combinedSampleSize?: number | null;
+    shuffleCases?: boolean;
+    perturbPrompts?: boolean;
+    perturbProb?: number;
+  }
 ): Promise<Response> {
   return fetch(`${API_BASE}/eval/start`, {
     method: "POST",
@@ -40,7 +46,11 @@ export function startEvalStream(
     body: JSON.stringify({
       suites,
       sample_size: sampleSize,
+      combined_sample_size: options?.combinedSampleSize ?? null,
       seed,
+      shuffle_cases: options?.shuffleCases ?? true,
+      perturb_prompts: options?.perturbPrompts ?? false,
+      perturb_prob: options?.perturbProb ?? 0.15,
       use_full_dataset: useFullDataset,
       suites_only: suitesOnly ?? false,
     }),

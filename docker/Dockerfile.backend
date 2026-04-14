@@ -14,7 +14,10 @@ COPY GUI_backend/ GUI_backend/
 COPY bench/ bench/
 
 # Install sentinellm with LLM extras + peft for LoRA + GUI backend deps
-RUN pip install --no-cache-dir -e '.[llm]' peft \
+# peft is pinned: 0.15+ references torch.float8_e8m0fnu during
+# adapter dtype cast, which doesn't exist until torch 2.7. Our base
+# image ships torch 2.6, so any newer peft crashes on PeftModel.from_pretrained.
+RUN pip install --no-cache-dir -e '.[llm]' 'peft<0.15' datasets \
     && pip install --no-cache-dir fastapi uvicorn pydantic-settings
 
 COPY docker/entrypoint.sh /app/entrypoint.sh
