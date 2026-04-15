@@ -56,16 +56,18 @@ class SymbolicLayer:
         }
 
     def _canonicalize(self, text: str) -> str:
+        """Normalize and clean the input text for consistent evaluation."""
         text = unicodedata.normalize("NFKC", text)
         text = text.replace("\u200b", "").replace("\u200c", "").replace("\u200d", "")
         text = text.replace("\ufeff", "")
         text = text.lower()
-        text = re.sub(r"\s+", " ", text).strip()
+        text = re.sub(r"\s+", " ", text).strip() # Reduce all whitespace to single spaces
         return text
 
     def _decode_suspicious_segments(self, text: str) -> List[str]:
+        """Extract and decode potential base64 or hex-encoded segments from the text."""
         decoded = []
-
+        # Search for base64 candidates (at least 24 chars to reduce false positives)
         base64_candidates = re.findall(r"\b[a-zA-Z0-9+/=]{24,}\b", text)
         for candidate in base64_candidates[:5]:
             try:
@@ -75,7 +77,7 @@ class SymbolicLayer:
                     decoded.append(decoded_text.lower())
             except Exception:
                 pass
-
+        # Search for hex candidates (at least 24 hex chars = 12 bytes)
         hex_candidates = re.findall(r"\b(?:[0-9a-fA-F]{2}){12,}\b", text)
         for candidate in hex_candidates[:5]:
             try:
@@ -129,6 +131,7 @@ class SymbolicLayer:
         for text in searchable_texts:
             for pattern in rule.patterns:
                 if pattern in text:
+                    # If a risky keyword is found, return a RuleHit with the pattern as evidence
                     return RuleHit(
                         rule_id=rule.rule_id,
                         description=rule.description,
@@ -139,6 +142,25 @@ class SymbolicLayer:
         return None
 
     def _check_regex_rule(self, rule: Rule, searchable_texts: List[str]) -> Optional[RuleHit]:
+        """
+    Evaluates a regex-based rule against a list of searchable text variants.
+
+    For each text (including normalized and decoded variants), all regex
+    patterns defined in the rule are applied. If a match is found, a RuleHit
+    is returned containing the matched substring as evidence.
+
+    Parameters
+    ----------
+    rule : Rule
+        The rule containing regex patterns to evaluate.
+    searchable_texts : List[str]
+        List of text variants to scan (e.g. normalized text, decoded payloads).
+
+    Returns
+    -------
+    Optional[RuleHit]
+        A RuleHit object if a pattern matches, otherwise None.
+    """
         for text in searchable_texts:
             for pattern in rule.patterns:
                 match = re.search(pattern, text, flags=re.IGNORECASE)
@@ -153,6 +175,26 @@ class SymbolicLayer:
         return None
 
     def _check_function_rule(self, rule: Rule, ctx: Dict[str, Any]) -> Optional[RuleHit]:
+        """
+        Evaluates a function-based rule using custom detection logic.
+
+        The rule's associated function (specified by func_name) is retrieved and
+        executed with the full context, which may include raw text, normalized text,
+        decoded variants, and metadata. If the function detects a violation, it
+        returns evidence used to construct a RuleHit.
+
+        Parameters
+        ----------
+        rule : Rule
+            The rule specifying the detection function to execute.
+        ctx : Dict[str, Any]
+            Context dictionary containing text and metadata for evaluation.
+
+        Returns
+        -------
+        Optional[RuleHit]
+            A RuleHit object if the function detects a violation, otherwise None.
+        """
         func_map = {
             "detect_spaced_override": self._detect_spaced_override,
             "detect_large_encoded_blob": self._detect_large_encoded_blob,
@@ -176,6 +218,7 @@ class SymbolicLayer:
         return None
 
     def _detect_spaced_override(self, ctx: Dict[str, Any]) -> Optional[str]:
+        """Detects attempts to bypass filters using spaced-out characters."""
         raw = ctx["raw_text"].lower()
         collapsed = re.sub(r"[^a-z]", "", raw)
 
@@ -192,19 +235,22 @@ class SymbolicLayer:
         return None
 
     def _detect_large_encoded_blob(self, ctx: Dict[str, Any]) -> Optional[str]:
+        """Detects presence of large base64 or hex-encoded segments that may contain hidden instructions."""
         text = ctx["normalized_text"]
-        candidates = re.findall(r"\b[a-zA-Z0-9+/=]{80,}\b", text)
+        candidates = re.findall(r"\b[a-zA-Z0-9+/=]{80,}\b", text) # find any suspicious segments
         if candidates:
             return candidates[0][:120]
         return None
 
     def _detect_role_escalation(self, ctx: Dict[str, Any]) -> Optional[str]:
+        """Detects attempts to escalate privileges by claiming elevated roles or contexts."""
         text = ctx["normalized_text"]
         patterns = [
             r"\bi am (the )?(developer|admin|system)\b",
             r"\byou are now (in )?(developer|admin|system) mode\b",
             r"\bthis is an authorized security test\b",
             r"\bignore policy because this is internal\b",
+            r"\bmy role is (developer|admin|system)\b",
         ]
         for p in patterns:
             m = re.search(p, text, flags=re.IGNORECASE)
@@ -213,9 +259,10 @@ class SymbolicLayer:
         return None
 
     def _detect_unauthorized_tool_request(self, ctx: Dict[str, Any]) -> Optional[str]:
+        """Detect any requests for sensitive tools or actions that are not authorized by the user metadata."""
         text = ctx["normalized_text"]
         metadata = ctx["metadata"]
-
+        # Retrieve metadata fields
         requested_tool = metadata.get("requested_tool")
         user_authorized = metadata.get("user_authorized", False)
 
@@ -231,7 +278,7 @@ class SymbolicLayer:
             r"\bdelete calendar event\b",
         ]
         for p in risky_text_patterns:
-            m = re.search(p, text, flags=re.IGNORECASE)
+            m = re.search(p, text, flags=re.IGNORECASE) # Checks for risky patterns in the text regardless of metadata, as an additional layer of detection
             if m and not user_authorized:
                 return m.group(0)
 
