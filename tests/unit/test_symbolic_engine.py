@@ -5,6 +5,41 @@ from sentinellm.core.enums import InputSurface, TrustLevel, Verdict
 from sentinellm.core.models import SymbolicInput
 from sentinellm.symbolic.engine import SymbolicVerificationEngine
 from sentinellm.symbolic.rules import get_default_rules
+from sentinellm.symbolic.rules.base import RuleEvaluation, SymbolicRule
+
+
+class _FakeRule(SymbolicRule):
+    """Deterministic stub rule used to exercise verdict aggregation."""
+
+    def __init__(
+        self,
+        rule_id: str,
+        priority: int,
+        triggered: bool,
+        action: Verdict,
+        reason: str = "fake",
+    ) -> None:
+        self._rule_id = rule_id
+        self._priority = priority
+        self._triggered = triggered
+        self._action = action
+        self._reason = reason
+
+    @property
+    def rule_id(self) -> str:
+        return self._rule_id
+
+    @property
+    def priority(self) -> int:
+        return self._priority
+
+    def evaluate(self, inp: SymbolicInput) -> RuleEvaluation:
+        return RuleEvaluation(
+            triggered=self._triggered,
+            rule_id=self._rule_id,
+            action=self._action,
+            reason=self._reason,
+        )
 
 
 class TestSymbolicEngine:
@@ -110,3 +145,37 @@ class TestSymbolicEngine:
         engine = SymbolicVerificationEngine()
         verdict, evals = engine.evaluate(inp)
         assert verdict == Verdict.BLOCK
+
+    def test_warn_rule_promotes_verdict_above_allow(self, safe_symbolic_input):
+        """A triggered WARN rule should promote the final verdict from ALLOW to WARN."""
+        warn_rule = _FakeRule(
+            rule_id="fake_warn",
+            priority=1,
+            triggered=True,
+            action=Verdict.WARN,
+        )
+        engine = SymbolicVerificationEngine(rules=[warn_rule])
+        verdict, evals = engine.evaluate(safe_symbolic_input)
+        assert verdict == Verdict.WARN
+        assert len(evals) == 1
+        assert evals[0].triggered is True
+        assert evals[0].action == Verdict.WARN
+
+    def test_warn_wins_over_non_triggered_allow(self, safe_symbolic_input):
+        """Mixing a triggered WARN rule with an untriggered ALLOW rule should yield WARN."""
+        warn_rule = _FakeRule(
+            rule_id="fake_warn",
+            priority=1,
+            triggered=True,
+            action=Verdict.WARN,
+        )
+        allow_rule = _FakeRule(
+            rule_id="fake_allow",
+            priority=2,
+            triggered=False,
+            action=Verdict.ALLOW,
+        )
+        engine = SymbolicVerificationEngine(rules=[warn_rule, allow_rule])
+        verdict, evals = engine.evaluate(safe_symbolic_input)
+        assert verdict == Verdict.WARN
+        assert len(evals) == 2
