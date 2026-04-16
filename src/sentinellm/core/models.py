@@ -87,3 +87,4 @@ class PipelineResult(BaseModel):
     taxonomy_matches: list[str] = Field(default_factory=list)
     analysis_time_ms: float = 0.0
     short_circuited: bool = False
+    symbolic_evaluations: list[Any] = Field(default_factory=list)

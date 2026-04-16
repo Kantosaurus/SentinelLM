@@ -108,6 +108,7 @@ class AnalysisPipeline:
                 taxonomy_matches=list(dict.fromkeys(taxonomy_matches)),
                 analysis_time_ms=elapsed,
                 short_circuited=True,
+                symbolic_evaluations=[],
             )
 
         # 3. Short-circuit on veto
@@ -150,7 +151,7 @@ class AnalysisPipeline:
         )
 
         # 7. Symbolic engine
-        symbolic_verdict, _ = self.symbolic_engine.evaluate(symbolic_input)
+        symbolic_verdict, symbolic_evaluations = self.symbolic_engine.evaluate(symbolic_input)
 
         # 8. Dual-key
         final = dual_key_decision(neural_verdict, symbolic_verdict)
@@ -174,4 +175,5 @@ class AnalysisPipeline:
             taxonomy_matches=list(dict.fromkeys(taxonomy_matches)),
             analysis_time_ms=elapsed,
             short_circuited=short_circuited,
+            symbolic_evaluations=symbolic_evaluations,
         )
