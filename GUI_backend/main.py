@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -60,13 +61,56 @@ app.include_router(create_eval_router(pipeline), prefix="/eval")
 
 class AnalyzePayload(BaseModel):
     content: str
-    # surface: str = "user_prompt"
-    # trust_level: str = "untrusted"
-    # conversation_id: str = "gui-session"
-    # turn_number: int = 1
+    session_id: str | None = None
 
 
 def serialize_result(result) -> dict[str, Any]:
+    neural_layers = [
+        {
+            "layer_name": layer.layer_name,
+            "verdict": layer.verdict.value,
+            "confidence": layer.confidence,
+            "details": layer.details,
+            "analysis_time_ms": layer.analysis_time_ms,
+            "flags": [
+                {
+                    "pattern_id": flag.pattern_id,
+                    "matched_text": flag.matched_text,
+                    "taxonomy_id": flag.taxonomy_id,
+                    "description": flag.description,
+                    "is_veto": flag.is_veto,
+                    "severity": flag.severity,
+                }
+                for flag in layer.flags
+            ],
+            "evidence": layer.evidence,
+        }
+        for layer in result.layer_results
+    ]
+    triggered = [ev for ev in result.symbolic_evaluations if ev.triggered]
+    symbolic_details = (
+        "; ".join(f"{ev.rule_id}: {ev.reason}" for ev in triggered)
+        or "No symbolic rules triggered"
+    )
+    symbolic_layer = {
+        "layer_name": "symbolic",
+        "verdict": result.symbolic_verdict.value,
+        "confidence": 1.0 if triggered else 0.0,
+        "details": symbolic_details,
+        "analysis_time_ms": 0.0,
+        "flags": [],
+        "evidence": {
+            "triggered_rules": [
+                {
+                    "rule_id": ev.rule_id,
+                    "action": ev.action.value,
+                    "reason": ev.reason,
+                    "evidence": ev.evidence,
+                }
+                for ev in triggered
+            ],
+        },
+    }
     return {
         "request_id": result.request_id,
         "summary": {
@@ -79,28 +123,7 @@ def serialize_result(result) -> dict[str, Any]:
             "short_circuited": result.short_circuited,
         },
         "taxonomy_matches": result.taxonomy_matches,
-        "layers": [
-            {
-                "layer_name": layer.layer_name,
-                "verdict": layer.verdict.value,
-                "confidence": layer.confidence,
-                "details": layer.details,
-                "analysis_time_ms": layer.analysis_time_ms,
-                "flags": [
-                    {
-                        "pattern_id": flag.pattern_id,
-                        "matched_text": flag.matched_text,
-                        "taxonomy_id": flag.taxonomy_id,
-                        "description": flag.description,
-                        "is_veto": flag.is_veto,
-                        "severity": flag.severity,
-                    }
-                    for flag in layer.flags
-                ],
-                "evidence": layer.evidence,
-            }
-            for layer in result.layer_results
-        ],
+        "layers": neural_layers + [symbolic_layer],
     }
 
 
@@ -111,19 +134,14 @@ async def health():
 
 @app.post("/analyze")
 async def analyze(payload: AnalyzePayload):
+    conversation_id = payload.session_id or f"gui-{uuid.uuid4()}"
     request = AnalysisRequest(
-        # content=payload.content,
-        # surface=InputSurface(payload.surface),
-        # trust_level=TrustLevel(payload.trust_level),
-        # conversation_id=payload.conversation_id,
-        # turn_number=payload.turn_number,
         content=payload.content,
         surface=InputSurface.USER_PROMPT,
         trust_level=TrustLevel.UNTRUSTED,
-        conversation_id="gui-session",
+        conversation_id=conversation_id,
         turn_number=1,
     )
-
     result = await pipeline.analyze(request)
     return serialize_result(result)
 

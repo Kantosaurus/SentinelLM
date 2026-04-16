@@ -9,11 +9,22 @@ export async function fetchDemoScenarios(): Promise<DemoScenario[]> {
   return data.scenarios;
 }
 
+function getSessionId(): string {
+  const KEY = "sentinellm.sessionId";
+  if (typeof window === "undefined") return "server";
+  let id = window.sessionStorage.getItem(KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    window.sessionStorage.setItem(KEY, id);
+  }
+  return id;
+}
+
 export async function analyzePrompt(content: string): Promise<AnalysisResult> {
   const res = await fetch(`${API_BASE}/analyze`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, session_id: getSessionId() }),
   });
   if (!res.ok) throw new Error("Analysis failed");
   return res.json();
