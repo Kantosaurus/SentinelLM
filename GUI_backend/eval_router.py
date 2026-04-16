@@ -38,14 +38,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from bench.harness import BenchmarkHarness, TestCase, TestResult
-from bench.metrics import (
-    compute_all_metrics,
-    detection_rate,
-    f1_score,
-    false_positive_rate,
-    precision,
-    recall,
-)
+from bench.metrics import compute_all_metrics
 from sentinellm.analysis.pipeline import AnalysisPipeline
 
 # ---------------------------------------------------------------------------
@@ -285,14 +278,7 @@ async def _run_eval_stream(
         # appeared (e.g. FPR with no benign cases yet) — swallow and retry
         # next case rather than breaking the SSE stream.
         try:
-            live_metrics = {
-                "f1": f1_score(all_results),
-                "precision": precision(all_results),
-                "recall": recall(all_results),
-                "detection_rate": detection_rate(all_results),
-                "false_positive_rate": false_positive_rate(all_results),
-                "total_cases": done_count,
-            }
+            live_metrics = compute_all_metrics(all_results)
         except ZeroDivisionError:
             live_metrics = None
 
@@ -307,19 +293,6 @@ async def _run_eval_stream(
 
         yield f"data: {json.dumps(event_payload)}\n\n"
         await asyncio.sleep(0)
-
-    # metrics = {
-    #     "f1": f1_score(all_results),
-    #     "precision": precision(all_results),
-    #     "recall": recall(all_results),
-    #     "detection_rate": detection_rate(all_results),
-    #     "false_positive_rate": false_positive_rate(all_results),
-    #     "macro_f1": macro_f1(all_results),
-        
-        
-    #     "total_cases": total,
-        
-    # }
 
     csv_path = _CSV_BASE / f"{run_id}.csv"
     _write_csv(all_results, all_cases, csv_path)
