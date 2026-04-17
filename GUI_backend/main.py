@@ -42,8 +42,7 @@ pipelines: dict[str, AnalysisPipeline] = {}
 
 if _model_name:
     from sentinellm.backends.local_model_backend import LocalModelBackend
-    from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
-    from sentinellm.analysis.layer3_intent import IntentAnalyzer
+    from sentinellm.analysis.layer_sft import SFTClassifierAnalyzer
 
     _adapter_path = os.environ.get("SENTINELLM_ADAPTER_PATH") or None
     _quantize = os.environ.get("SENTINELLM_QUANTIZE", "4bit")
@@ -54,8 +53,7 @@ if _model_name:
         quantize=_quantize,
     )
     pipelines["base"] = AnalysisPipeline(
-        semantic=SemanticAnalyzer(_base_backend),
-        intent=IntentAnalyzer(_base_backend),
+        semantic=SFTClassifierAnalyzer(_base_backend),
     )
 
     if _adapter_path and Path(_adapter_path).is_dir():
@@ -65,8 +63,7 @@ if _model_name:
             quantize=_quantize,
         )
         pipelines["tuned"] = AnalysisPipeline(
-            semantic=SemanticAnalyzer(_tuned_backend),
-            intent=IntentAnalyzer(_tuned_backend),
+            semantic=SFTClassifierAnalyzer(_tuned_backend),
         )
 
 # /analyze keeps its current behaviour: tuned if available, else base, else lexical.

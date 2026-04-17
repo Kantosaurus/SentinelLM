@@ -28,6 +28,20 @@ def _most_restrictive(verdicts: list[Verdict]) -> Verdict:
     return max(verdicts, key=lambda v: severity[v])
 
 
+def _extract_layer_taxonomy(layer: LayerResult) -> list[str]:
+    """Pull taxonomy predictions from a layer's evidence.
+
+    Lexical layers store them under ``taxonomy_ids``; SFT/classifier layers
+    store them under ``predicted_taxonomy``. Returning both lets downstream
+    metrics count category-level hits regardless of which layer produced them.
+    """
+    ev = layer.evidence or {}
+    out: list[str] = []
+    out.extend(ev.get("taxonomy_ids", []) or [])
+    out.extend(ev.get("predicted_taxonomy", []) or [])
+    return [t for t in out if isinstance(t, str) and t]
+
+
 class AnalysisPipeline:
     """Orchestrate layers 1-5 with short-circuit, tier routing, dual-key."""
 
@@ -88,7 +102,7 @@ class AnalysisPipeline:
         # 2. Layer 1 — lexical (always runs)
         lex_result = await self.lexical.analyze(request)
         layer_results.append(lex_result)
-        taxonomy_matches.extend(lex_result.evidence.get("taxonomy_ids", []))
+        taxonomy_matches.extend(_extract_layer_taxonomy(lex_result))
 
         # Benign fast-path (opt-in): skip the neural + symbolic layers when
         # the lexical layer saw nothing suspicious and the input is small
@@ -120,12 +134,15 @@ class AnalysisPipeline:
             if "semantic" in active_layers and self.semantic is not None:
                 sem = await self.semantic.analyze(request, layer_results)
                 layer_results.append(sem)
+                taxonomy_matches.extend(_extract_layer_taxonomy(sem))
             if "intent" in active_layers and self.intent is not None:
                 intent_result = await self.intent.analyze(request, layer_results)
                 layer_results.append(intent_result)
+                taxonomy_matches.extend(_extract_layer_taxonomy(intent_result))
             if "behavioral" in active_layers and self.behavioral is not None:
                 beh = await self.behavioral.analyze(request, layer_results)
                 layer_results.append(beh)
+                taxonomy_matches.extend(_extract_layer_taxonomy(beh))
 
         # 5. Neural verdict = most restrictive of layers 1-4
         neural_verdict = _most_restrictive([lr.verdict for lr in layer_results])
