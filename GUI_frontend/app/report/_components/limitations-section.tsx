@@ -42,6 +42,7 @@ export function LimitationsSection() {
         <StaggerContainer
           className="mt-14 flex flex-col divide-y divide-border border-y border-border"
           delay={0.1}
+          inView
         >
           {limitations.map((item) => (
             <StaggerItem key={item.label}>

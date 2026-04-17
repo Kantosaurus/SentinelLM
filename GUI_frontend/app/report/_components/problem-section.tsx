@@ -6,7 +6,7 @@ export function ProblemSection() {
   return (
     <section className="relative min-h-screen w-full">
       <div className="mx-auto grid w-full max-w-6xl gap-12 px-6 md:px-8 py-24 md:py-32 md:grid-cols-[1.1fr_1fr] md:items-center">
-        <FadeIn delay={0} direction="up">
+        <FadeIn delay={0} direction="up" inView>
           <div className="flex flex-col gap-6">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
               02 &middot; Detection is harder than it looks
@@ -40,7 +40,7 @@ export function ProblemSection() {
           </div>
         </FadeIn>
 
-        <FadeIn delay={0.15} direction="up">
+        <FadeIn delay={0.15} direction="up" inView>
           <figure className="rounded-3xl border border-primary/30 bg-primary/5 p-8 md:p-10">
             <figcaption className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
               The fundamental question

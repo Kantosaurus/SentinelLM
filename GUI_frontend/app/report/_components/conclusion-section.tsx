@@ -37,17 +37,17 @@ export function ConclusionSection() {
   return (
     <section className="relative min-h-screen w-full">
       <div className="mx-auto w-full max-w-6xl px-6 md:px-8 py-24 md:py-32">
-        <FadeIn>
+        <FadeIn inView>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
             09 &middot; The thesis
           </p>
         </FadeIn>
-        <FadeIn delay={0.1}>
+        <FadeIn delay={0.1} inView>
           <h2 className="mt-4 max-w-4xl font-heading font-semibold tracking-tight text-4xl md:text-6xl">
             Architecturally sound. Empirically unproven.
           </h2>
         </FadeIn>
-        <FadeIn delay={0.2}>
+        <FadeIn delay={0.2} inView>
           <p className="mt-8 max-w-3xl text-lg leading-relaxed text-muted-foreground">
             SentinelLM&apos;s core insight is that a deterministic symbolic
             verifier operating in consensus with a neural classifier provides
@@ -62,6 +62,7 @@ export function ConclusionSection() {
         <StaggerContainer
           className="mt-16 grid grid-cols-1 gap-6 md:grid-cols-3"
           delay={0.15}
+          inView
         >
           {contributions.map(({ icon: Icon, title, body }) => (
             <StaggerItem key={title}>

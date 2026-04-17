@@ -55,6 +55,7 @@ export function ContextSection() {
         <StaggerContainer
           className="mt-16 grid grid-cols-1 gap-6 md:grid-cols-3"
           delay={0.15}
+          inView
         >
           {failures.map((failure) => (
             <StaggerItem key={failure.number}>
