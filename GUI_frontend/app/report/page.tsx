@@ -9,6 +9,7 @@ import { ProblemSection } from "./_components/problem-section";
 import { DatasetsSection } from "./_components/datasets-section";
 import { TrainingSection } from "./_components/training-section";
 import { KFoldSection } from "./_components/kfold-section";
+import { ArchitectureSection } from "./_components/architecture-section";
 import { LimitationsSection } from "./_components/limitations-section";
 import { ConclusionSection } from "./_components/conclusion-section";
 import { ReferencesSection } from "./_components/references-section";
@@ -41,8 +42,10 @@ export default function ReportPage() {
         <TrainingSection />
         <KFoldSection />
 
-        {/* Phase 4-5 */}
-        <PlaceholderFlat label="Architecture · pending phase 4" />
+        {/* Phase 4 */}
+        <ArchitectureSection />
+
+        {/* Phase 5 */}
         <PlaceholderFlat label="Evaluation · pending phase 5" />
         <PlaceholderFlat label="Comparison · pending phase 5" />
 
