@@ -71,9 +71,9 @@ const bandOne: readonly Stat[] = [
 const bandTwo: readonly Stat[] = [
   {
     key: "taxonomy",
-    to: 108,
+    to: 36,
     label:
-      "Unified attack taxonomy — bridges traditional LLM attacks and agentic surfaces",
+      "Unified attack taxonomy (T1\u2013T31 + benign subcategories) bridging LLM and agentic surfaces",
   },
   {
     key: "qwen3guard",

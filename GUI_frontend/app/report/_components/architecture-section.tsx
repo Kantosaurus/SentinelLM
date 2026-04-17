@@ -474,7 +474,7 @@ function ArchitecturePinned({ progress }: { progress: MotionValue<number> }) {
                 fontSize={9}
                 fill="var(--muted-foreground)"
               >
-                HMAC-SHA256
+                wire protocol
               </text>
             </motion.g>
           </svg>
@@ -482,16 +482,37 @@ function ArchitecturePinned({ progress }: { progress: MotionValue<number> }) {
 
         <motion.div
           style={{ opacity: quoteOpacity }}
-          className="mx-auto w-full max-w-4xl rounded-3xl border border-primary/30 bg-primary/5 p-6 md:p-8"
+          className="mx-auto flex w-full max-w-4xl flex-col gap-4"
         >
-          <p className="font-heading text-xl leading-relaxed text-foreground md:text-2xl">
-            &ldquo;Both the neural pipeline and the deterministic FSA must
-            independently agree for an ALLOW verdict.&rdquo;
-          </p>
-          <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-            &mdash; Gap 1 &middot; Architectural differentiator vs LlamaGuard,
-            WildGuard, ShieldGemma, NeMo Guard
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+              FSA rules:
+            </span>
+            {[
+              "instruction_hierarchy",
+              "lexical_veto",
+              "monotonic_risk",
+              "rate_anomaly",
+              "surface_authority",
+            ].map((rule) => (
+              <span
+                key={rule}
+                className="rounded-full border border-border bg-muted/30 px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+              >
+                {rule}
+              </span>
+            ))}
+          </div>
+          <div className="rounded-3xl border border-primary/30 bg-primary/5 p-6 md:p-8">
+            <p className="font-heading text-xl leading-relaxed text-foreground md:text-2xl">
+              &ldquo;Both the neural pipeline and the deterministic FSA must
+              independently agree for an ALLOW verdict.&rdquo;
+            </p>
+            <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+              &mdash; Gap 1 &middot; Architectural differentiator vs LlamaGuard,
+              WildGuard, ShieldGemma, NeMo Guard
+            </p>
+          </div>
         </motion.div>
       </div>
     </div>

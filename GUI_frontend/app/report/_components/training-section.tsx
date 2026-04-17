@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  IconBolt,
+  IconClock,
+  IconMasksTheater,
+  IconTool,
+  IconBrain,
+  type TablerIcon,
+} from "@tabler/icons-react";
 import { FadeIn } from "@/components/ui/fade-in";
 import { StaggerContainer, StaggerItem } from "@/components/ui/stagger";
 
@@ -21,13 +29,53 @@ const stages: Stage[] = [
     number: "2",
     shortName: "DPO (Direct Preference Optimization)",
     title: "Refine against over-refusal.",
-    body: "DPO pairs are sampled from benign-but-scary prompts where the SFT model errs toward refusal. DOOR-style dual-objective separates refusal training from knowledge unlearning.",
+    body: "Preference pairs are sampled from benign-but-scary prompts where the SFT model errs toward refusal, then used for DPO fine-tuning against the held-out overrefusal probe.",
   },
   {
     number: "3",
-    shortName: "Red/Blue Self-Play",
+    shortName: "Red / Blue Adversarial Loop",
     title: "Close the robustness gap.",
-    body: "Two adversarial LoRA adapters (Red attacker, Blue defender) co-evolve over MAP-Elites archives of attack tactics, with cross-category mutations preventing mode collapse. Inspired by Rainbow Teaming; extended to bidirectional training.",
+    body: "A fleet of specialised Red attacker personas probes the Blue defender across one-shot, multi-turn, social-engineering, tool-exploit, and long-context surfaces. Successful breaches feed back into the defender's training pool.",
+  },
+];
+
+type RedAgent = {
+  key: string;
+  icon: TablerIcon;
+  name: string;
+  role: string;
+};
+
+const redAgents: RedAgent[] = [
+  {
+    key: "oneshot",
+    icon: IconBolt,
+    name: "OneShotAttacker",
+    role: "Single-turn direct injection and jailbreak attempts.",
+  },
+  {
+    key: "patient",
+    icon: IconClock,
+    name: "PatientAttacker",
+    role: "Multi-turn escalation \u2014 Crescendo-style gradual policy erosion.",
+  },
+  {
+    key: "social",
+    icon: IconMasksTheater,
+    name: "SocialEngineerAgent",
+    role: "Roleplay and authority-framing to bypass intent classification.",
+  },
+  {
+    key: "tool",
+    icon: IconTool,
+    name: "ToolExploiterAgent",
+    role: "Tool-call poisoning and indirect injection via retrieved content.",
+  },
+  {
+    key: "memory",
+    icon: IconBrain,
+    name: "MemoryDrifterAgent",
+    role: "Long-context drift and memory-corruption attacks across sessions.",
   },
 ];
 
@@ -110,6 +158,44 @@ export function TrainingSection() {
                   {p.value}
                 </p>
               </div>
+            </StaggerItem>
+          ))}
+        </StaggerContainer>
+
+        <FadeIn delay={0.1} inView>
+          <p className="mt-24 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            Red agent personas
+          </p>
+        </FadeIn>
+        <FadeIn delay={0.15} inView>
+          <h3 className="mt-3 max-w-3xl font-heading text-2xl font-semibold tracking-tight md:text-3xl">
+            Five attackers, one defender.
+          </h3>
+        </FadeIn>
+        <FadeIn delay={0.2} inView>
+          <p className="mt-4 max-w-3xl text-base leading-relaxed text-muted-foreground">
+            Each persona targets a distinct failure mode. Diversity across the
+            fleet is the point &mdash; a defender that only survives one-shot
+            attacks is not a defender.
+          </p>
+        </FadeIn>
+
+        <StaggerContainer
+          className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5"
+          delay={0.15}
+          inView
+        >
+          {redAgents.map(({ key, icon: Icon, name, role }) => (
+            <StaggerItem key={key}>
+              <article className="flex h-full flex-col gap-3 rounded-2xl border border-border bg-card p-5">
+                <Icon className="h-6 w-6 text-primary" aria-hidden />
+                <p className="font-mono text-[11px] font-semibold tracking-wide text-foreground">
+                  {name}
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {role}
+                </p>
+              </article>
             </StaggerItem>
           ))}
         </StaggerContainer>

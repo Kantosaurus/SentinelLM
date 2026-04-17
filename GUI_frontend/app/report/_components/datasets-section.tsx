@@ -13,9 +13,9 @@ type DatasetSource = {
 };
 
 const sources: DatasetSource[] = [
-  { name: "PromptShield", count: 43425, descriptor: "50/50 malicious/benign · Hendzh/PromptShield", pct: 65, colorVar: "--chart-1" },
-  { name: "Neuralchemy", count: 15900, descriptor: "55/45 split · 31-category attack taxonomy", pct: 25, colorVar: "--chart-2" },
-  { name: "Hard Negatives", count: 4, descriptor: "Four benign categories · hand-crafted", pct: 10, colorVar: "--chart-3" },
+  { name: "PromptShield", count: 43425, descriptor: "Balanced malicious/benign \u00b7 Hendzh/PromptShield on HF", pct: 65, colorVar: "--chart-1" },
+  { name: "Neuralchemy", count: 15900, descriptor: "Full config (6,270 in core) \u00b7 T1\u2013T31 attack taxonomy", pct: 25, colorVar: "--chart-2" },
+  { name: "Hard Negatives", count: 4, descriptor: "Keyword-routed benign subcategories: security, code, academic, fiction", pct: 10, colorVar: "--chart-3" },
 ];
 
 type SegmentProps = {

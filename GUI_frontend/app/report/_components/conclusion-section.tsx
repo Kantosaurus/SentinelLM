@@ -23,13 +23,13 @@ const contributions: Contribution[] = [
   },
   {
     icon: IconCategory2,
-    title: "Unified 108-attack taxonomy",
-    body: "Bridges traditional LLM attacks and agentic surfaces (tool manipulation, RAG poisoning, cross-agent). Addresses OWASP fragmentation.",
+    title: "36-category unified taxonomy",
+    body: "Bridges traditional LLM attacks (T1\u2013T31) and agentic surfaces (tool manipulation, RAG poisoning, cross-agent) with explicit benign subcategories. Addresses OWASP fragmentation.",
   },
   {
     icon: IconKey,
-    title: "HMAC-SHA256 ASP wire protocol",
-    body: "Fills a genuine standardization void as AI systems become multi-component.",
+    title: "Signed ASP wire protocol",
+    body: "A canonical, signable inter-component message format. Fills a genuine standardization void as AI systems become multi-component.",
   },
 ];
 

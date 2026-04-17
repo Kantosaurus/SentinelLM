@@ -151,7 +151,7 @@ const ROWS: readonly Row[] = [
       "Partial",
       "Yes (ICLR 2025)",
       "Yes (ToxicChat, TwinSafety)",
-      "Pending (HarmBench, ToxicChat, WildGuardTest, XSTest)",
+      "Pending (HarmBench, XSTest, benign_but_scary)",
     ],
   },
   {
