@@ -42,6 +42,7 @@ llm = [
     "transformers",
     "sentence-transformers",
     "bitsandbytes",
+    "datasets",
 ]
 training = [
     "peft",
