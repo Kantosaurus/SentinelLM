@@ -1,18 +1,57 @@
 "use client";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { FadeIn } from "@/components/ui/fade-in";
+
+import { useRef } from "react";
+import { useMotionValue } from "motion/react";
+import { ScrollContainerProvider } from "./_components/scroll-container";
+import { ScrollProgress } from "./_components/scroll-progress";
+import { PinnedSection } from "./_components/pinned-section";
+import { SectionLabel } from "./_components/section-label";
 
 export default function ReportPage() {
+  const scrollRef = useRef<HTMLElement>(null);
+  const labelVisible = useMotionValue(1);
+
   return (
-    <ScrollArea className="h-full">
-      <FadeIn delay={0.1}>
-        <article className="prose prose-neutral mx-auto max-w-3xl px-6 py-12 dark:prose-invert">
-          <h1>SentineLLM — Project Report</h1>
-          <p className="text-muted-foreground">
-            Report content will be added here.
-          </p>
-        </article>
-      </FadeIn>
-    </ScrollArea>
+    <ScrollContainerProvider scrollRef={scrollRef}>
+      <main
+        ref={scrollRef}
+        className="relative h-full w-full overflow-y-auto"
+      >
+        <ScrollProgress />
+        <SectionLabel chapter="00" title="Intro" visible={labelVisible} />
+
+        <section className="flex h-screen items-center justify-center">
+          <h2 className="font-heading text-4xl">Section 1 placeholder</h2>
+        </section>
+
+        <PinnedSection heightVh={150} id="pinned-a">
+          {() => (
+            <div className="flex h-full items-center justify-center">
+              <h2 className="font-heading text-4xl">Pinned placeholder A</h2>
+            </div>
+          )}
+        </PinnedSection>
+
+        <section className="flex h-screen items-center justify-center">
+          <h2 className="font-heading text-4xl">Section 2 placeholder</h2>
+        </section>
+
+        <section className="flex h-screen items-center justify-center">
+          <h2 className="font-heading text-4xl">Section 3 placeholder</h2>
+        </section>
+
+        <PinnedSection heightVh={150} id="pinned-b">
+          {() => (
+            <div className="flex h-full items-center justify-center">
+              <h2 className="font-heading text-4xl">Pinned placeholder B</h2>
+            </div>
+          )}
+        </PinnedSection>
+
+        <section className="flex h-screen items-center justify-center">
+          <h2 className="font-heading text-4xl">Section 4 placeholder</h2>
+        </section>
+      </main>
+    </ScrollContainerProvider>
   );
 }
