@@ -3,10 +3,11 @@
 import * as React from "react";
 import {
   animate,
+  motion,
   useInView,
   useMotionValue,
-  useMotionValueEvent,
   useReducedMotion,
+  useTransform,
 } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -31,27 +32,28 @@ export function CountUp({
   const inView = useInView(ref, { once: true, amount: 0.5 });
   const reduced = useReducedMotion();
   const mv = useMotionValue(0);
-  const [display, setDisplay] = React.useState<string>(() => format(0));
 
-  useMotionValueEvent(mv, "change", (v) => {
-    setDisplay(format(v));
-  });
+  // Refs so inline arrow props from callers don't retrigger the animate() effect.
+  const formatRef = React.useRef(format);
+  formatRef.current = format;
+  const suffixRef = React.useRef(suffix);
+  suffixRef.current = suffix;
+
+  const display = useTransform(mv, (v) => formatRef.current(v) + (suffixRef.current ?? ""));
 
   React.useEffect(() => {
     if (!inView) return;
     if (reduced) {
       mv.set(to);
-      setDisplay(format(to));
       return;
     }
     const controls = animate(mv, to, { duration, ease: "easeOut" });
     return () => controls.stop();
-  }, [inView, reduced, to, duration, mv, format]);
+  }, [inView, reduced, to, duration, mv]);
 
   return (
-    <span ref={ref} className={cn(className)}>
+    <motion.span ref={ref} className={cn(className)}>
       {display}
-      {suffix}
-    </span>
+    </motion.span>
   );
 }
