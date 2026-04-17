@@ -62,9 +62,7 @@ log "Python deps"
 if ! python -c "import torch" 2>/dev/null; then
     pip install torch --index-url https://download.pytorch.org/whl/cu121
 fi
-if ! python -c "import sentinellm" 2>/dev/null; then
-    pip install -e '.[llm]'
-fi
+pip install -e '.[llm]'
 pip show fastapi >/dev/null 2>&1 || pip install fastapi
 pip show peft    >/dev/null 2>&1 || pip install 'peft<0.15'
 log "torch $(python -c 'import torch;print(torch.__version__, "cuda="+str(torch.cuda.is_available()))')"
