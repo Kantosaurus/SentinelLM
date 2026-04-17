@@ -83,12 +83,14 @@ export interface EvalProgress {
   total: number;
   percent: number;
   metrics?: EvalMetrics;
+  model_variant?: string;
 }
 
 export interface EvalComplete {
   type: "complete";
   metrics: EvalMetrics;
   run_id: string;
+  model_variant?: string;
 }
 
 export type EvalEvent = EvalProgress | EvalComplete;

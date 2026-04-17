@@ -49,6 +49,7 @@ export function startEvalStream(
     shuffleCases?: boolean;
     perturbPrompts?: boolean;
     perturbProb?: number;
+    modelVariant?: "tuned" | "base";
   }
 ): Promise<Response> {
   return fetch(`${API_BASE}/eval/start`, {
@@ -64,9 +65,16 @@ export function startEvalStream(
       perturb_prob: options?.perturbProb ?? 0.15,
       use_full_dataset: useFullDataset,
       suites_only: suitesOnly ?? false,
+      model_variant: options?.modelVariant ?? "tuned",
     }),
     signal,
   });
+}
+
+export async function fetchEvalVariants(): Promise<{ available: string[] }> {
+  const res = await fetch(`${API_BASE}/eval/variants`);
+  if (!res.ok) throw new Error("Failed to fetch eval variants");
+  return res.json();
 }
 
 export function getEvalDownloadUrl(runId: string): string {

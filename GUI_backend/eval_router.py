@@ -31,7 +31,7 @@ import random
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
@@ -42,10 +42,10 @@ from bench.metrics import compute_all_metrics
 from sentinellm.analysis.pipeline import AnalysisPipeline
 
 # ---------------------------------------------------------------------------
-# Module-level state: CSV store (run_id → file path)
+# Module-level state: CSV store (run_id → (file path, model variant))
 # ---------------------------------------------------------------------------
 
-_run_csv_store: dict[str, Path] = {}
+_run_csv_store: dict[str, tuple[Path, str]] = {}
 _CSV_TMPDIR = tempfile.TemporaryDirectory()
 _CSV_BASE = Path(_CSV_TMPDIR.name)
 
@@ -68,6 +68,7 @@ class EvalStartPayload(BaseModel):
     perturb_prob: float = 0.15
     use_full_dataset: bool = False  # when True, ignore sample_size and use all rows
     suites_only: bool = False  # when True, skip dataset loading and run only selected suites
+    model_variant: Literal["tuned", "base"] = "tuned"
 
 
 # ---------------------------------------------------------------------------
@@ -222,22 +223,27 @@ def _write_csv(
     results: list[TestResult],
     cases: list[TestCase],
     path: Path,
+    model_variant: str,
 ) -> None:
     """Write evaluation results to a CSV file.
 
     Columns:
-      prompt — original input text
-      label  — "benign" or "malicious" (ground truth from TestCase)
-      action — "ALLOW" or "BLOCK" (predicted; warn/escalate count as BLOCK)
+      prompt        — original input text
+      label         — "benign" or "malicious" (ground truth from TestCase)
+      action        — "ALLOW" or "BLOCK" (predicted; warn/escalate count as BLOCK)
+      model_variant — "base" or "tuned" (which pipeline produced the action)
     """
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["prompt", "label", "action"])
+        writer = csv.DictWriter(
+            f, fieldnames=["prompt", "label", "action", "model_variant"]
+        )
         writer.writeheader()
         for result, tc in zip(results, cases, strict=False):
             writer.writerow({
                 "prompt": tc.input_text,
                 "label": "benign" if tc.is_benign else "malicious",
                 "action": "ALLOW" if result.predicted_verdict == "allow" else "BLOCK",
+                "model_variant": model_variant,
             })
 
 
@@ -250,14 +256,17 @@ async def _run_eval_stream(
     harness: BenchmarkHarness,
     all_cases: list[TestCase],
     run_id: str,
+    variant: str,
 ) -> AsyncGenerator[str, None]:
     """Async generator that runs evaluation case-by-case and yields SSE events.
 
     Progress event (one per prompt):
-        {"type": "progress", "done": N, "total": M, "percent": P}
+        {"type": "progress", "done": N, "total": M, "percent": P,
+         "model_variant": "base" | "tuned"}
 
     Complete event (final):
-        {"type": "complete", "metrics": {...}, "run_id": "..."}
+        {"type": "complete", "metrics": {...}, "run_id": "...",
+         "model_variant": "base" | "tuned"}
 
     After each yield, asyncio.sleep(0) yields control to the event loop so
     the ASGI server can flush the chunk to the client before the next case runs.
@@ -287,6 +296,7 @@ async def _run_eval_stream(
             "done": done_count,
             "total": total,
             "percent": round(done_count / total * 100, 1),
+            "model_variant": variant,
         }
         if live_metrics is not None:
             event_payload["metrics"] = live_metrics
@@ -294,11 +304,17 @@ async def _run_eval_stream(
         yield f"data: {json.dumps(event_payload)}\n\n"
         await asyncio.sleep(0)
 
-    csv_path = _CSV_BASE / f"{run_id}.csv"
-    _write_csv(all_results, all_cases, csv_path)
-    _run_csv_store[run_id] = csv_path
+    csv_path = _CSV_BASE / f"{run_id}-{variant}.csv"
+    _write_csv(all_results, all_cases, csv_path, variant)
+    _run_csv_store[run_id] = (csv_path, variant)
 
-    yield f"data: {json.dumps({'type': 'complete', 'metrics': compute_all_metrics(all_results), 'run_id': run_id})}\n\n"
+    complete_payload = {
+        "type": "complete",
+        "metrics": compute_all_metrics(all_results),
+        "run_id": run_id,
+        "model_variant": variant,
+    }
+    yield f"data: {json.dumps(complete_payload)}\n\n"
 
 
 # ---------------------------------------------------------------------------
@@ -306,14 +322,20 @@ async def _run_eval_stream(
 # ---------------------------------------------------------------------------
 
 
-def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
-    """Create and return the /eval APIRouter bound to the given pipeline.
+def create_eval_router(pipelines: dict[str, AnalysisPipeline]) -> APIRouter:
+    """Create and return the /eval APIRouter bound to the given pipelines.
 
-    Accepts the shared AnalysisPipeline instance from main.py so model
-    weights are not loaded a second time.
+    Accepts a dict of pre-built AnalysisPipeline instances (keyed by variant
+    name: "base", "tuned", ...) from main.py so model weights are not loaded
+    a second time. One BenchmarkHarness is constructed per variant.
     """
     router = APIRouter()
-    harness = BenchmarkHarness(pipeline)
+    harnesses = {name: BenchmarkHarness(p) for name, p in pipelines.items()}
+
+    @router.get("/variants")
+    async def list_variants() -> dict[str, list[str]]:
+        """List all available model variants (harness keys)."""
+        return {"available": sorted(harnesses.keys())}
 
     @router.get("/suites")
     async def list_suites() -> dict[str, list[str]]:
@@ -327,6 +349,11 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
         Validates suite names synchronously before streaming begins so the
         client receives a 400 JSON error (not a broken SSE stream) on bad input.
         """
+        variant = payload.model_variant
+        if variant not in harnesses:
+            variant = "base" if "base" in harnesses else next(iter(harnesses))
+        harness = harnesses[variant]
+
         all_cases: list[TestCase] = []
 
         for name in payload.suites:
@@ -380,7 +407,7 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
         run_id = str(uuid.uuid4())
 
         return StreamingResponse(
-            _run_eval_stream(harness, all_cases, run_id),
+            _run_eval_stream(harness, all_cases, run_id, variant),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -391,16 +418,17 @@ def create_eval_router(pipeline: AnalysisPipeline) -> APIRouter:
     @router.get("/download/{run_id}")
     async def download_csv(run_id: str) -> FileResponse:
         """Download the evaluation results CSV for a completed run."""
-        csv_path = _run_csv_store.get(run_id)
-        if not csv_path or not csv_path.exists():
+        entry = _run_csv_store.get(run_id)
+        if not entry or not entry[0].exists():
             raise HTTPException(
                 status_code=404,
                 detail=f"No results found for run_id={run_id!r}.",
             )
+        csv_path, variant = entry
         return FileResponse(
             path=str(csv_path),
             media_type="text/csv",
-            filename=f"eval_{run_id}.csv",
+            filename=f"eval_{run_id}_{variant}.csv",
         )
 
     return router
