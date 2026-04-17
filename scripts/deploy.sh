@@ -43,7 +43,7 @@ fi
 
 if ! need node; then
     log "Installing Node.js 20 LTS via NodeSource"
-    curl -fsSL https://deb.nodesource.com/setup_20.x | $SUDO -E bash -
+    curl -fsSL https://deb.nodesource.com/setup_20.x | ${SUDO:+$SUDO -E} bash -
     $SUDO apt-get install -y nodejs
 fi
 log "Node: $(node --version), npm: $(npm --version)"
