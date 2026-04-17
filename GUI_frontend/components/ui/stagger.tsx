@@ -30,24 +30,29 @@ export function StaggerContainer({
   children,
   className,
   delay = 0,
+  inView = false,
 }: {
   children: React.ReactNode;
   className?: string;
   delay?: number;
+  inView?: boolean;
 }) {
+  const variants = {
+    ...containerVariants,
+    show: {
+      transition: {
+        staggerChildren: 0.06,
+        delayChildren: 0.1 + delay,
+      },
+    },
+  };
+
   return (
     <motion.div
-      variants={{
-        ...containerVariants,
-        show: {
-          transition: {
-            staggerChildren: 0.06,
-            delayChildren: 0.1 + delay,
-          },
-        },
-      }}
+      variants={variants}
       initial="hidden"
-      animate="show"
+      {...(inView ? { whileInView: "show" } : { animate: "show" })}
+      viewport={inView ? { once: true, amount: 0.2 } : undefined}
       className={className}
     >
       {children}

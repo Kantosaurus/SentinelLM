@@ -33,30 +33,49 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Build pipeline — use local model backend when SENTINELLM_MODEL_NAME is set,
-# otherwise fall back to lexical-only analysis.
+# Build pipelines — load both the base Qwen and the fine-tuned (LoRA) variants
+# into VRAM at startup when SENTINELLM_MODEL_NAME is set. The /analyze endpoint
+# prefers the tuned variant (current behaviour); /eval can pick per-request.
+# Falls back to lexical-only analysis when no model name is configured.
 _model_name = os.environ.get("SENTINELLM_MODEL_NAME")
+pipelines: dict[str, AnalysisPipeline] = {}
+
 if _model_name:
     from sentinellm.backends.local_model_backend import LocalModelBackend
     from sentinellm.analysis.layer2_semantic import SemanticAnalyzer
     from sentinellm.analysis.layer3_intent import IntentAnalyzer
 
-    _adapter_path = os.environ.get("SENTINELLM_ADAPTER_PATH")
+    _adapter_path = os.environ.get("SENTINELLM_ADAPTER_PATH") or None
     _quantize = os.environ.get("SENTINELLM_QUANTIZE", "4bit")
 
-    _backend = LocalModelBackend(
+    _base_backend = LocalModelBackend(
         model_name=_model_name,
-        adapter_path=_adapter_path,
+        adapter_path=None,
         quantize=_quantize,
     )
-    pipeline = AnalysisPipeline(
-        semantic=SemanticAnalyzer(_backend),
-        intent=IntentAnalyzer(_backend),
+    pipelines["base"] = AnalysisPipeline(
+        semantic=SemanticAnalyzer(_base_backend),
+        intent=IntentAnalyzer(_base_backend),
     )
-else:
-    pipeline = AnalysisPipeline()
 
-app.include_router(create_eval_router(pipeline), prefix="/eval")
+    if _adapter_path and Path(_adapter_path).is_dir():
+        _tuned_backend = LocalModelBackend(
+            model_name=_model_name,
+            adapter_path=_adapter_path,
+            quantize=_quantize,
+        )
+        pipelines["tuned"] = AnalysisPipeline(
+            semantic=SemanticAnalyzer(_tuned_backend),
+            intent=IntentAnalyzer(_tuned_backend),
+        )
+
+# /analyze keeps its current behaviour: tuned if available, else base, else lexical.
+pipeline = pipelines.get("tuned") or pipelines.get("base") or AnalysisPipeline()
+
+app.include_router(
+    create_eval_router(pipelines or {"base": pipeline}),
+    prefix="/eval",
+)
 
 
 class AnalyzePayload(BaseModel):

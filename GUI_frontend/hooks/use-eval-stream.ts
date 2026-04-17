@@ -11,6 +11,7 @@ export function useEvalStream() {
   const [total, setTotal] = useState(0);
   const [metrics, setMetrics] = useState<EvalMetrics | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
+  const [activeVariant, setActiveVariant] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const start = useCallback(
@@ -25,6 +26,7 @@ export function useEvalStream() {
         shuffleCases?: boolean;
         perturbPrompts?: boolean;
         perturbProb?: number;
+        modelVariant?: "tuned" | "base";
       }
     ) => {
       setStatus("running");
@@ -32,6 +34,7 @@ export function useEvalStream() {
       setTotal(0);
       setMetrics(null);
       setRunId(null);
+      setActiveVariant(null);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -71,9 +74,11 @@ export function useEvalStream() {
                 setDone(event.done);
                 setTotal(event.total);
                 if (event.metrics) setMetrics(event.metrics);
+                if (event.model_variant) setActiveVariant(event.model_variant);
               } else if (event.type === "complete") {
                 setMetrics(event.metrics);
                 setRunId(event.run_id);
+                if (event.model_variant) setActiveVariant(event.model_variant);
                 setStatus("complete");
               }
             } catch {
@@ -93,7 +98,8 @@ export function useEvalStream() {
   const abort = useCallback(() => {
     abortRef.current?.abort();
     setStatus("idle");
+    setActiveVariant(null);
   }, []);
 
-  return { status, done, total, metrics, runId, start, abort };
+  return { status, done, total, metrics, runId, activeVariant, start, abort };
 }

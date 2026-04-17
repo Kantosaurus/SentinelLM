@@ -16,6 +16,9 @@ export function EvalConfig({
   setSeed,
   useFullDataset,
   setUseFullDataset,
+  modelVariant,
+  setModelVariant,
+  tunedAvailable,
   onStart,
   onStartSuites,
   disableStart,
@@ -35,6 +38,9 @@ export function EvalConfig({
   setSeed: (n: number) => void;
   useFullDataset: boolean;
   setUseFullDataset: (v: boolean) => void;
+  modelVariant: "tuned" | "base";
+  setModelVariant: (v: "tuned" | "base") => void;
+  tunedAvailable: boolean;
   onStart: () => void;
   onStartSuites: () => void;
   disableStart: boolean;
@@ -42,6 +48,47 @@ export function EvalConfig({
 }) {
   return (
     <div className="space-y-4">
+      <div>
+        <label className="mb-1.5 block text-sm font-medium text-muted-foreground">
+          Model
+        </label>
+        <div
+          role="group"
+          aria-label="Model variant"
+          className="inline-flex overflow-hidden rounded-md border border-input"
+        >
+          <button
+            type="button"
+            onClick={() => setModelVariant("tuned")}
+            disabled={!tunedAvailable}
+            aria-pressed={modelVariant === "tuned"}
+            className={`px-3 py-1.5 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+              modelVariant === "tuned"
+                ? "bg-primary text-primary-foreground"
+                : "bg-transparent hover:bg-muted"
+            }`}
+          >
+            Fine-tuned
+          </button>
+          <button
+            type="button"
+            onClick={() => setModelVariant("base")}
+            aria-pressed={modelVariant === "base"}
+            className={`border-l border-input px-3 py-1.5 text-sm transition-colors ${
+              modelVariant === "base"
+                ? "bg-primary text-primary-foreground"
+                : "bg-transparent hover:bg-muted"
+            }`}
+          >
+            Base Qwen
+          </button>
+        </div>
+        {!tunedAvailable && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Fine-tuned adapter not loaded on the server; only base is available.
+          </p>
+        )}
+      </div>
       <div>
         <label className="mb-1.5 block text-sm font-medium text-muted-foreground">
           Sample Size (per dataset)

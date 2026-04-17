@@ -117,6 +117,14 @@ if tmux has-session -t "$SESS" 2>/dev/null; then
 fi
 
 log "Starting tmux session '$SESS'"
+# ---------- backend launch: dual-model loading ----------
+# The backend loads BOTH the base and the fine-tuned (LoRA-adapter) Qwen
+# into VRAM at startup whenever $CHECKPOINT_DIR contains adapter_model.safetensors.
+# The runtime GUI eval-page toggle decides per-request which variant serves
+# each /eval/start call; /analyze always uses the fine-tuned variant.
+# To run base-only (single 7B in VRAM): delete
+# "$CHECKPOINT_DIR/adapter_model.safetensors" before launching, and the
+# server will boot with only the base pipeline.
 tmux new-session -d -s "$SESS" -n backend \
     "cd '$REPO_ROOT' && source .venv/bin/activate && \
      SENTINELLM_MODEL_NAME=Qwen/Qwen2.5-7B-Instruct \
@@ -144,6 +152,8 @@ Switch window:                Ctrl-B then 0 (backend) / 1 (frontend)
 Detach:                       Ctrl-B then D
 Stop everything:              tmux kill-session -t $SESS
 
-First request will be slow (~30-60s) while the 7B model loads into VRAM.
+First request will be slow while models load into VRAM:
+  - ~60-90s when the LoRA adapter is present (both base + fine-tuned 7B loaded).
+  - ~30-60s in base-only mode (single 7B loaded).
 ================================================================
 EOF
