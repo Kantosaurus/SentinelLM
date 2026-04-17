@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { FadeIn } from "@/components/ui/fade-in";
 
 type Fold = {
@@ -17,6 +17,7 @@ const folds: Fold[] = [
 ];
 
 export function KFoldSection() {
+  const reduced = useReducedMotion() ?? false;
   return (
     <section className="relative min-h-screen w-full">
       <div className="mx-auto w-full max-w-6xl px-6 md:px-8 py-24 md:py-32">
@@ -50,14 +51,18 @@ export function KFoldSection() {
                   </span>
                   <div className="h-8 flex-1 overflow-hidden rounded bg-muted/30">
                     <motion.div
-                      initial={{ scaleX: 0 }}
+                      initial={reduced ? { scaleX: 1 } : { scaleX: 0 }}
                       whileInView={{ scaleX: 1 }}
                       viewport={{ once: true, amount: 0.4 }}
-                      transition={{
-                        duration: 0.6,
-                        delay: fold.n * 0.1,
-                        ease: [0.25, 0.46, 0.45, 0.94],
-                      }}
+                      transition={
+                        reduced
+                          ? { duration: 0 }
+                          : {
+                              duration: 0.6,
+                              delay: fold.n * 0.1,
+                              ease: [0.25, 0.46, 0.45, 0.94],
+                            }
+                      }
                       style={{
                         transformOrigin: "left",
                         background: `var(${fold.colorVar})`,

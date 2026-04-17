@@ -209,13 +209,18 @@ function RadarChart({ reduced }: { reduced: boolean }) {
 }
 
 function AxisBar({ score, inView }: { score: number; inView: boolean }) {
+  const reduced = useReducedMotion() ?? false;
   return (
     <div className="relative mt-3 h-1.5 w-full overflow-hidden rounded-full bg-border/60">
       <motion.div
         className="h-full origin-left rounded-full bg-primary"
-        initial={{ scaleX: 0 }}
-        animate={inView ? { scaleX: score } : { scaleX: 0 }}
-        transition={{ duration: 0.9, ease: [0.25, 0.46, 0.45, 0.94], delay: 0.2 }}
+        initial={reduced ? { scaleX: score } : { scaleX: 0 }}
+        animate={inView || reduced ? { scaleX: score } : { scaleX: 0 }}
+        transition={
+          reduced
+            ? { duration: 0 }
+            : { duration: 0.9, ease: [0.25, 0.46, 0.45, 0.94], delay: 0.2 }
+        }
       />
     </div>
   );

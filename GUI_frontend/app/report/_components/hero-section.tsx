@@ -31,7 +31,7 @@ function HeroPinned({ progress }: { progress: MotionValue<number> }) {
       <div className="flex flex-col items-center justify-center gap-6 text-center">
         <motion.h1
           style={{ scale, opacity, filter }}
-          className="bg-gradient-to-br from-foreground to-primary bg-clip-text font-heading font-semibold tracking-tight text-[clamp(3.5rem,12vw,9rem)] leading-[0.9] text-transparent"
+          className="bg-gradient-to-br from-foreground to-primary bg-clip-text font-heading font-semibold tracking-tight text-[clamp(2.5rem,12vw,9rem)] leading-[0.9] text-transparent"
         >
           SentinelLM
         </motion.h1>

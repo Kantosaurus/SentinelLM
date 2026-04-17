@@ -39,7 +39,7 @@ export function ConclusionSection() {
       <div className="mx-auto w-full max-w-6xl px-6 md:px-8 py-24 md:py-32">
         <FadeIn inView>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
-            09 &middot; The thesis
+            11 &middot; The thesis
           </p>
         </FadeIn>
         <FadeIn delay={0.1} inView>

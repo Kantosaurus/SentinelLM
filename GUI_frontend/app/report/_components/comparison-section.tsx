@@ -331,7 +331,7 @@ function ComparisonPinned({ progress }: { progress: MotionValue<number> }) {
       <div className="mx-auto flex h-full w-full max-w-7xl flex-col gap-6 px-6 py-10 md:px-10 md:py-14">
         <div className="flex flex-col gap-3">
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
-            07b &middot; State of the art
+            08 &middot; State of the art
           </p>
           <h2 className="font-heading font-semibold tracking-tight text-4xl md:text-5xl">
             Ten systems. Thirteen dimensions.

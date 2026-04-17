@@ -134,7 +134,7 @@ export function ReferencesSection() {
       <div className="mx-auto w-full max-w-6xl px-6 md:px-8 py-24 md:py-32">
         <FadeIn>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
-            10 &middot; References
+            12 &middot; References
           </p>
         </FadeIn>
 

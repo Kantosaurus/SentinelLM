@@ -111,7 +111,7 @@ function ArchitecturePinned({ progress }: { progress: MotionValue<number> }) {
         <div className="relative flex items-center justify-center">
           <svg
             viewBox="0 0 1200 600"
-            className="w-full max-h-[60vh]"
+            className="w-full max-h-[60vh] min-h-[320px]"
             role="img"
             aria-label="Dual-key neural-symbolic architecture diagram"
           >

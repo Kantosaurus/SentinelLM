@@ -12,17 +12,10 @@ import { KFoldSection } from "./_components/kfold-section";
 import { ArchitectureSection } from "./_components/architecture-section";
 import { EvaluationSection } from "./_components/evaluation-section";
 import { ComparisonSection } from "./_components/comparison-section";
+import { GapsSection } from "./_components/gaps-section";
 import { LimitationsSection } from "./_components/limitations-section";
 import { ConclusionSection } from "./_components/conclusion-section";
 import { ReferencesSection } from "./_components/references-section";
-
-function PlaceholderFlat({ label }: { label: string }) {
-  return (
-    <section className="flex min-h-screen items-center justify-center">
-      <h2 className="font-heading text-3xl text-muted-foreground">{label}</h2>
-    </section>
-  );
-}
 
 export default function ReportPage() {
   const scrollRef = useRef<HTMLElement>(null);
@@ -38,22 +31,13 @@ export default function ReportPage() {
         <HeroSection />
         <ContextSection />
         <ProblemSection />
-
-        {/* Phase 3 */}
         <DatasetsSection />
         <TrainingSection />
         <KFoldSection />
-
-        {/* Phase 4 */}
         <ArchitectureSection />
-
-        {/* Phase 5 */}
         <EvaluationSection />
         <ComparisonSection />
-
-        {/* Phase 6 */}
-        <PlaceholderFlat label="Gaps · pending phase 6" />
-
+        <GapsSection />
         <LimitationsSection />
         <ConclusionSection />
         <ReferencesSection />

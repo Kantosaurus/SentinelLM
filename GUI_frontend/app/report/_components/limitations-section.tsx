@@ -25,7 +25,7 @@ export function LimitationsSection() {
       <div className="mx-auto w-full max-w-6xl px-6 md:px-8 py-24 md:py-28">
         <FadeIn>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
-            08 &middot; Where we fall short
+            10 &middot; Where we fall short
           </p>
         </FadeIn>
         <FadeIn delay={0.1}>
