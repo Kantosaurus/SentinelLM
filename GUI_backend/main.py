@@ -103,30 +103,6 @@ def serialize_result(result) -> dict[str, Any]:
         }
         for layer in result.layer_results
     ]
-    triggered = [ev for ev in result.symbolic_evaluations if ev.triggered]
-    symbolic_details = (
-        "; ".join(f"{ev.rule_id}: {ev.reason}" for ev in triggered)
-        or "No symbolic rules triggered"
-    )
-    symbolic_layer = {
-        "layer_name": "symbolic",
-        "verdict": result.symbolic_verdict.value,
-        "confidence": 1.0 if triggered else 0.0,
-        "details": symbolic_details,
-        "analysis_time_ms": 0.0,
-        "flags": [],
-        "evidence": {
-            "triggered_rules": [
-                {
-                    "rule_id": ev.rule_id,
-                    "action": ev.action.value,
-                    "reason": ev.reason,
-                    "evidence": ev.evidence,
-                }
-                for ev in triggered
-            ],
-        },
-    }
     return {
         "request_id": result.request_id,
         "summary": {
@@ -139,7 +115,7 @@ def serialize_result(result) -> dict[str, Any]:
             "short_circuited": result.short_circuited,
         },
         "taxonomy_matches": result.taxonomy_matches,
-        "layers": neural_layers + [symbolic_layer],
+        "layers": neural_layers,
     }
 
 
