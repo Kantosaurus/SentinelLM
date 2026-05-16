@@ -56,7 +56,7 @@ WARN → response header, ALLOW → passthrough). SSE streaming is preserved.
 ## First deploy on a fresh GPU server
 
 ```bash
-git clone <repo> SentinelLM
+git clone https://github.com/Kantosaurus/SentinelLM.git SentinelLM
 cd SentinelLM
 git checkout rust-rewrite
 ./scripts/deploy.sh
@@ -224,7 +224,7 @@ EOF
 # Attach to the running tmux session
 tmux attach -t sentinellm
 
-# Switch windows: Ctrl-B then 0 (backend) / 1 (frontend)
+# Windows: Ctrl-B then 0 (vllm) / 1 (backend) / 2 (frontend)
 # Detach: Ctrl-B then D
 
 # Rebuild after a code change
@@ -233,19 +233,74 @@ cd ~/SentinelLM/rust && cargo build --release
 # Run a quick cargo check without building all deps
 cargo check 2>&1 | grep "^error" | head -20
 
-# Tail backend logs (backend window in tmux, or redirect output)
+# Tail vLLM logs
+tmux pipe-pane -t sentinellm:vllm -o 'cat >> /tmp/vllm.log'
+tail -f /tmp/vllm.log
+
+# Tail backend logs
 tmux pipe-pane -t sentinellm:backend -o 'cat >> /tmp/backend.log'
 tail -f /tmp/backend.log
 
-# Restart just the backend
+# Restart just the backend (window 1)
 tmux send-keys -t sentinellm:backend C-c ""
 tmux send-keys -t sentinellm:backend \
-  "cd $HOME/SentinelLM && rust/target/release/sentinellm-api --host 127.0.0.1 --port 8000" Enter
+  "cd $HOME/SentinelLM && SENTINELLM_VLLM_URL=http://127.0.0.1:8001/v1 SENTINELLM_VLLM_MODEL=sentinellm rust/target/release/sentinellm-api --host 127.0.0.1 --port 8000" Enter
 
 # Run the jailbreak benchmark suite
 cargo run --release --bin sentinellm-bench 2>/dev/null || \
   echo "no standalone bench binary yet — run via the /eval/start endpoint"
 ```
+
+---
+
+## vLLM troubleshooting
+
+### vLLM fails to start — `--lora-modules` error
+
+Newer versions of vLLM changed the argument format. If you see a parse error on
+`--lora-modules`, edit `scripts/deploy.sh` and change:
+
+```bash
+--lora-modules $VLLM_LORA_NAME='$CHECKPOINT_DIR' \
+```
+
+to the JSON form:
+
+```bash
+--lora-modules '{"name":"sentinellm","path":"'$CHECKPOINT_DIR'"}' \
+```
+
+### vLLM starts but the backend logs "no content" from SFT layer
+
+Check that the model name matches exactly. The Rust binary is started with
+`SENTINELLM_VLLM_MODEL=sentinellm` which must match the name passed to
+`--lora-modules` in the vLLM command (`sentinellm=...`).
+
+### vLLM not ready after 120s wait
+
+The deploy script polls for 120 s then continues regardless. Check window 0:
+
+```bash
+tmux attach -t sentinellm  # then Ctrl-B 0
+```
+
+Common cause: GPU OOM. Qwen2.5-7B needs ~16 GB VRAM. Check with:
+
+```bash
+nvidia-smi
+```
+
+### Running without the fine-tuned model (lexical-only mode)
+
+If you want to start without vLLM (e.g. for a quick smoke test), start the
+backend without the env vars:
+
+```bash
+rust/target/release/sentinellm-api --host 127.0.0.1 --port 8000
+```
+
+It will log `SENTINELLM_VLLM_URL not set — running in lexical-only mode` and
+still handle requests using just the lexical + symbolic layers.
 
 ---
 
