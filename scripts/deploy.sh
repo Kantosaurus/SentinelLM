@@ -15,6 +15,9 @@ log()  { printf '\n\033[1;36m[deploy]\033[0m %s\n' "$*"; }
 warn() { printf '\n\033[1;33m[deploy]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\n\033[1;31m[deploy]\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Ensure ~/.cargo/bin is on PATH for rustup-managed cargo
+export PATH="$HOME/.cargo/bin:$PATH"
+
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then
     need sudo || die "sudo required but not installed"
@@ -27,8 +30,10 @@ need nvidia-smi || die "nvidia-smi not found; is this a GPU host?"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1
 
 # ---------- 2. system packages ----------
+# NOTE: pkg-config and libssl-dev are required by reqwest (TLS)
+# They must come before Rust install so cargo can link OpenSSL.
 log "System packages"
-APT_PKGS=(python3.11 python3.11-venv python3.11-dev build-essential git tmux curl ca-certificates)
+APT_PKGS=(python3.11 python3.11-venv python3.11-dev build-essential git tmux curl ca-certificates pkg-config libssl-dev)
 MISSING=()
 for p in "${APT_PKGS[@]}"; do
     dpkg -s "$p" >/dev/null 2>&1 || MISSING+=("$p")
@@ -48,7 +53,25 @@ if ! need node; then
 fi
 log "Node: $(node --version), npm: $(npm --version)"
 
-# ---------- 3. python venv ----------
+# ---------- 3. Rust toolchain ----------
+log "Rust toolchain"
+if ! need cargo; then
+    log "Installing Rust via rustup"
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
+fi
+log "Rust: $(rustc --version), Cargo: $(cargo --version)"
+
+# ---------- 3b. Build Rust binaries ----------
+log "Building Rust workspace (release)"
+pushd "$REPO_ROOT/rust" >/dev/null
+cargo build --release 2>&1
+popd >/dev/null
+RUST_BIN="$REPO_ROOT/rust/target/release"
+log "Rust binaries: sentinellm-api, sentinellm-proxy"
+
+# ---------- 4. python venv ----------
 log "Python venv"
 if [ ! -d .venv ]; then
     python3.11 -m venv .venv
@@ -57,7 +80,7 @@ fi
 source .venv/bin/activate
 python -m pip install --upgrade pip wheel >/dev/null
 
-# ---------- 4. python deps ----------
+# ---------- 5. python deps ----------
 log "Python deps"
 if ! python -c "import torch" 2>/dev/null; then
     pip install torch --index-url https://download.pytorch.org/whl/cu121
@@ -67,7 +90,7 @@ pip show fastapi >/dev/null 2>&1 || pip install fastapi
 pip show peft    >/dev/null 2>&1 || pip install 'peft<0.15'
 log "torch $(python -c 'import torch;print(torch.__version__, "cuda="+str(torch.cuda.is_available()))')"
 
-# ---------- 5. frontend build ----------
+# ---------- 6. frontend build ----------
 log "Frontend"
 pushd GUI_frontend >/dev/null
 if [ ! -d node_modules ]; then
@@ -80,7 +103,7 @@ else
 fi
 popd >/dev/null
 
-# ---------- 6. adapter reconstruction (from docker/entrypoint.sh) ----------
+# ---------- 7. adapter reconstruction (from docker/entrypoint.sh) ----------
 log "LoRA adapter"
 CHECKPOINT_DIR="$REPO_ROOT/checkpoints"
 TARGET="$CHECKPOINT_DIR/adapter_model.safetensors"
@@ -107,7 +130,7 @@ else
     log "adapter present at $TARGET"
 fi
 
-# ---------- 7. tmux session ----------
+# ---------- 8. tmux session ----------
 SESS=sentinellm
 if tmux has-session -t "$SESS" 2>/dev/null; then
     log "Killing existing tmux session '$SESS'"
@@ -115,25 +138,18 @@ if tmux has-session -t "$SESS" 2>/dev/null; then
 fi
 
 log "Starting tmux session '$SESS'"
-# ---------- backend launch: dual-model loading ----------
-# The backend loads BOTH the base and the fine-tuned (LoRA-adapter) Qwen
-# into VRAM at startup whenever $CHECKPOINT_DIR contains adapter_model.safetensors.
-# The runtime GUI eval-page toggle decides per-request which variant serves
-# each /eval/start call; /analyze always uses the fine-tuned variant.
-# To run base-only (single 7B in VRAM): delete
-# "$CHECKPOINT_DIR/adapter_model.safetensors" before launching, and the
-# server will boot with only the base pipeline.
+# Backend: Rust sentinellm-api binary (Axum, zero Python overhead at runtime).
+# Training / LoRA evaluation still lives in Python — run src/sentinellm/training/
+# separately when you need to fine-tune. The adapter is only loaded by the
+# Python training scripts, not the API server.
 tmux new-session -d -s "$SESS" -n backend \
-    "cd '$REPO_ROOT' && source .venv/bin/activate && \
-     SENTINELLM_MODEL_NAME=Qwen/Qwen2.5-7B-Instruct \
-     SENTINELLM_ADAPTER_PATH='$CHECKPOINT_DIR' \
-     SENTINELLM_QUANTIZE=none \
-     uvicorn GUI_backend.main:app --host 127.0.0.1 --port 8000"
+    "cd '$REPO_ROOT' && \
+     '$RUST_BIN/sentinellm-api' --host 127.0.0.1 --port 8000"
 
 tmux new-window -t "$SESS" -n frontend \
     "cd '$REPO_ROOT/GUI_frontend' && npm run start -- --hostname 127.0.0.1 --port 3000"
 
-# ---------- 8. usage ----------
+# ---------- 9. usage ----------
 cat <<EOF
 
 ================================================================

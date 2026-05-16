@@ -1,0 +1,14 @@
+[package]
+name    = "sentinellm-bench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sentinellm-core     = { path = "../sentinellm-core" }
+sentinellm-analysis = { path = "../sentinellm-analysis" }
+serde               = { workspace = true }
+serde_json          = { workspace = true }
+tokio               = { workspace = true }
+rand                = { workspace = true }
+uuid                = { workspace = true }
+csv                 = { workspace = true }

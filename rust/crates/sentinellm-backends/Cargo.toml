@@ -1,0 +1,15 @@
+[package]
+name    = "sentinellm-backends"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sentinellm-core = { path = "../sentinellm-core" }
+serde            = { workspace = true }
+serde_json       = { workspace = true }
+reqwest          = { workspace = true }
+tokio            = { workspace = true }
+async-trait      = { workspace = true }
+thiserror        = { workspace = true }
+tracing          = { workspace = true }
+parking_lot      = "0.12"
