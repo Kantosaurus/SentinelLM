@@ -12,7 +12,8 @@ use futures::channel::mpsc;
 use futures::stream::StreamExt;
 use rand::SeedableRng;
 use rand::seq::SliceRandom;
-use sentinellm_analysis::pipeline::AnalysisPipeline;
+use sentinellm_analysis::{pipeline::AnalysisPipeline, BaseAnalyzer, SFTClassifierAnalyzer};
+use sentinellm_backends::{LLMBackend, OpenAIBackend};
 use sentinellm_bench::{
     compute_all_metrics, perturb_prompt, BenchmarkHarness, PerturbConfig, TestCase, TestResult,
 };
@@ -114,8 +115,26 @@ async fn main() {
         tracing_subscriber::fmt().init();
     }
 
+    // If SENTINELLM_VLLM_URL is set, wire the trained Qwen model (via vLLM) as
+    // the SFT classifier layer. Otherwise the pipeline runs in lexical-only mode.
+    let sft_layer: Option<Arc<dyn BaseAnalyzer>> =
+        std::env::var("SENTINELLM_VLLM_URL").ok().map(|url| {
+            let model = std::env::var("SENTINELLM_VLLM_MODEL")
+                .unwrap_or_else(|_| "sentinellm".into());
+            info!("vLLM backend: url={} model={}", url, model);
+            let backend: Arc<dyn LLMBackend> = Arc::new(
+                OpenAIBackend::new(Some("EMPTY".into()), Some(model), Some(url), None)
+                    .expect("Failed to build OpenAIBackend for vLLM"),
+            );
+            Arc::new(SFTClassifierAnalyzer::new(backend, None, None)) as Arc<dyn BaseAnalyzer>
+        });
+
+    if sft_layer.is_none() {
+        warn!("SENTINELLM_VLLM_URL not set — running in lexical-only mode (no SFT classifier)");
+    }
+
     let pipeline = Arc::new(AnalysisPipeline::new(
-        None, None, None, None, None, None, None, true,
+        None, None, sft_layer, None, None, None, None, true,
     ));
     let harness = Arc::new(BenchmarkHarness::new(pipeline.clone()));
 

@@ -10,5 +10,6 @@ pub mod pipeline;
 pub mod tier_router;
 
 pub use base::BaseAnalyzer;
+pub use layer_sft::SFTClassifierAnalyzer;
 pub use pipeline::AnalysisPipeline;
 pub use tier_router::TierRouter;

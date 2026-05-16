@@ -73,9 +73,10 @@ The script does the following in order:
 5. **Python venv + deps** — still installed for the training workflow
 6. **Next.js frontend build**
 7. **LoRA adapter reconstruction** (if split parts are present in `checkpoints/`)
-8. **tmux session** — two windows:
-   - `backend`: `sentinellm-api --host 127.0.0.1 --port 8000`
-   - `frontend`: `npm run start -- --hostname 127.0.0.1 --port 3000`
+8. **tmux session** — three windows:
+   - `vllm` (window 0): `vllm serve Qwen/Qwen2.5-7B-Instruct --enable-lora --lora-modules sentinellm=<checkpoint> --port 8001`
+   - `backend` (window 1): `sentinellm-api --host 127.0.0.1 --port 8000` (with `SENTINELLM_VLLM_URL=http://127.0.0.1:8001/v1`)
+   - `frontend` (window 2): `npm run start -- --hostname 127.0.0.1 --port 3000`
 
 ---
 
@@ -173,7 +174,7 @@ before running the script, this can happen.
 |---|---|
 | Cold start: ~60–90 s (model load into VRAM) | Cold start: < 1 s (binary starts instantly; models load lazily if configured) |
 | HuggingFace dataset evaluation requires Python venv | Dataset eval requires pre-downloaded JSONL files in `SENTINELLM_DATASET_DIR` |
-| `SENTINELLM_MODEL_NAME` loads a local Qwen model | Rust API has no local model loader; set env var to enable Python training scripts only |
+| `SENTINELLM_MODEL_NAME` loads a local Qwen model | Set `SENTINELLM_VLLM_URL=http://127.0.0.1:8001/v1` and `SENTINELLM_VLLM_MODEL=sentinellm` to point the Rust binary at the vLLM server |
 | uvicorn GIL prevents true parallel request handling | Axum runs on Tokio thread pool — no GIL, fully concurrent |
 
 ### Dataset evaluation on the Rust backend

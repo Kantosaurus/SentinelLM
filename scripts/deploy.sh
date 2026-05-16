@@ -88,6 +88,7 @@ fi
 pip install -e '.[llm]'
 pip show fastapi >/dev/null 2>&1 || pip install fastapi
 pip show peft    >/dev/null 2>&1 || pip install 'peft<0.15'
+pip show vllm    >/dev/null 2>&1 || pip install vllm
 log "torch $(python -c 'import torch;print(torch.__version__, "cuda="+str(torch.cuda.is_available()))')"
 
 # ---------- 6. frontend build ----------
@@ -138,14 +139,51 @@ if tmux has-session -t "$SESS" 2>/dev/null; then
 fi
 
 log "Starting tmux session '$SESS'"
-# Backend: Rust sentinellm-api binary (Axum, zero Python overhead at runtime).
-# Training / LoRA evaluation still lives in Python — run src/sentinellm/training/
-# separately when you need to fine-tune. The adapter is only loaded by the
-# Python training scripts, not the API server.
-tmux new-session -d -s "$SESS" -n backend \
+
+# Window 0 — vLLM: serves the Qwen + LoRA adapter on port 8001
+# The adapter is loaded by name via --lora-modules; vLLM uses PagedAttention
+# and continuous batching — much faster than plain transformers inference.
+VLLM_MODEL="Qwen/Qwen2.5-7B-Instruct"
+VLLM_LORA_NAME="sentinellm"
+VLLM_PORT=8001
+VLLM_CMD="source '$REPO_ROOT/.venv/bin/activate' && \
+    vllm serve '$VLLM_MODEL' \
+        --enable-lora \
+        --lora-modules $VLLM_LORA_NAME='$CHECKPOINT_DIR' \
+        --host 127.0.0.1 --port $VLLM_PORT 2>&1"
+
+if [ -f "$CHECKPOINT_DIR/adapter_model.safetensors" ]; then
+    tmux new-session -d -s "$SESS" -n vllm \
+        "cd '$REPO_ROOT' && eval $VLLM_CMD"
+    log "vLLM window started (port $VLLM_PORT) — waiting ~30s for it to be ready"
+    # Poll until vLLM responds or give up after 120s
+    for i in $(seq 1 24); do
+        sleep 5
+        if curl -sf "http://127.0.0.1:$VLLM_PORT/health" >/dev/null 2>&1; then
+            log "vLLM ready"; break
+        fi
+        log "vLLM not ready yet (${i}/24)..."
+    done
+    VLLM_URL="http://127.0.0.1:${VLLM_PORT}/v1"
+else
+    warn "No adapter found — starting vLLM without LoRA (base Qwen model)"
+    VLLM_CMD="source '$REPO_ROOT/.venv/bin/activate' && \
+        vllm serve '$VLLM_MODEL' --host 127.0.0.1 --port $VLLM_PORT 2>&1"
+    tmux new-session -d -s "$SESS" -n vllm \
+        "cd '$REPO_ROOT' && eval $VLLM_CMD"
+    VLLM_URL="http://127.0.0.1:${VLLM_PORT}/v1"
+    VLLM_LORA_NAME="$VLLM_MODEL"
+fi
+
+# Window 1 — Rust API backend (Axum, zero Python overhead at runtime).
+# SENTINELLM_VLLM_URL tells the binary which vLLM server to call for SFT classification.
+tmux new-window -t "$SESS" -n backend \
     "cd '$REPO_ROOT' && \
+     SENTINELLM_VLLM_URL='$VLLM_URL' \
+     SENTINELLM_VLLM_MODEL='$VLLM_LORA_NAME' \
      '$RUST_BIN/sentinellm-api' --host 127.0.0.1 --port 8000"
 
+# Window 2 — Next.js frontend
 tmux new-window -t "$SESS" -n frontend \
     "cd '$REPO_ROOT/GUI_frontend' && npm run start -- --hostname 127.0.0.1 --port 3000"
 
@@ -162,12 +200,15 @@ Then point your browser at:
   http://localhost:3000
 
 Attach to the tmux session:   tmux attach -t $SESS
-Switch window:                Ctrl-B then 0 (backend) / 1 (frontend)
+Switch window:                Ctrl-B then 0 (vllm) / 1 (backend) / 2 (frontend)
 Detach:                       Ctrl-B then D
 Stop everything:              tmux kill-session -t $SESS
 
-First request will be slow while models load into VRAM:
-  - ~60-90s when the LoRA adapter is present (both base + fine-tuned 7B loaded).
-  - ~30-60s in base-only mode (single 7B loaded).
+Windows:
+  0 vllm    — vLLM serving Qwen2.5-7B + LoRA adapter on port 8001
+  1 backend — Rust sentinellm-api on port 8000 (calls vLLM for SFT classification)
+  2 frontend — Next.js GUI on port 3000
+
+First request will be slow while vLLM loads the model into VRAM (~30-90s).
 ================================================================
 EOF

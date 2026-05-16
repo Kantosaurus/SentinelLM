@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 sentinellm-core     = { path = "../sentinellm-core" }
 sentinellm-analysis = { path = "../sentinellm-analysis" }
+sentinellm-backends = { path = "../sentinellm-backends" }
 sentinellm-bench    = { path = "../sentinellm-bench" }
 serde               = { workspace = true }
 serde_json          = { workspace = true }

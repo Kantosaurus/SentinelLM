@@ -22,13 +22,10 @@ impl OpenAIBackend {
         base_url: Option<String>,
         embedding_model: Option<String>,
     ) -> Result<Self, AnalysisError> {
+        // vLLM and other local servers don't need a real key; default to "EMPTY".
         let api_key = api_key
             .or_else(|| std::env::var("OPENAI_API_KEY").ok())
-            .ok_or_else(|| {
-                AnalysisError(
-                    "OpenAI API key must be provided via api_key or OPENAI_API_KEY env var".into(),
-                )
-            })?;
+            .unwrap_or_else(|| "EMPTY".into());
         Ok(Self {
             client: Client::new(),
             api_key,
